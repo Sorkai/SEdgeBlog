@@ -4,6 +4,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 )
 
 var defaultTrustedProxyCIDRs = []string{
@@ -14,10 +15,34 @@ var defaultTrustedProxyCIDRs = []string{
 	"192.168.0.0/16",
 }
 
-func parseTrustedProxyCIDRs(raw string) ([]*net.IPNet, bool) {
-	explicit := strings.TrimSpace(raw) != ""
+var (
+	proxyCIDRMu     sync.RWMutex
+	proxyCIDRRaw    string
+	proxyCIDRCached []*net.IPNet
+	proxyCIDRInit   bool
+)
+
+func getTrustedProxyCIDRs(raw string) []*net.IPNet {
+	proxyCIDRMu.RLock()
+	if proxyCIDRInit && proxyCIDRRaw == raw {
+		cached := proxyCIDRCached
+		proxyCIDRMu.RUnlock()
+		return cached
+	}
+	proxyCIDRMu.RUnlock()
+
+	parsed := parseTrustedProxyCIDRs(raw)
+	proxyCIDRMu.Lock()
+	proxyCIDRRaw = raw
+	proxyCIDRCached = parsed
+	proxyCIDRInit = true
+	proxyCIDRMu.Unlock()
+	return parsed
+}
+
+func parseTrustedProxyCIDRs(raw string) []*net.IPNet {
 	items := defaultTrustedProxyCIDRs
-	if explicit {
+	if strings.TrimSpace(raw) != "" {
 		items = strings.Split(raw, ",")
 	}
 	out := make([]*net.IPNet, 0, len(items))
@@ -44,7 +69,7 @@ func parseTrustedProxyCIDRs(raw string) ([]*net.IPNet, bool) {
 			out = append(out, cidr)
 		}
 	}
-	return out, explicit
+	return out
 }
 
 func ipInCIDRs(ip net.IP, cidrs []*net.IPNet) bool {
@@ -68,26 +93,26 @@ func peerIPFromRemoteAddr(remoteAddr string) string {
 }
 
 // resolveClientIP extracts the client IP for rate limiting and audit events.
-// When trustProxy is enabled:
-//   - If strictPeer is true (TRUSTED_PROXY_CIDRS configured), X-Forwarded-For
-//     is ignored unless the direct TCP peer belongs to trustedProxies.
+// When trustProxy is enabled, it fails closed on the direct TCP peer:
+//   - X-Forwarded-For is ONLY honored if the direct peer belongs to trustedProxies
+//     (defaulting to loopback + RFC1918 private ranges, or TRUSTED_PROXY_CIDRS).
 //   - Hops are walked from right to left, skipping trustedProxies, so a client
 //     cannot spoof the leftmost XFF entry to bypass rate limits.
-func resolveClientIP(r *http.Request, trustProxy bool, trustedProxies []*net.IPNet, strictPeer bool) string {
+func resolveClientIP(r *http.Request, trustProxy bool, trustedProxies []*net.IPNet) string {
 	peerHost := peerIPFromRemoteAddr(r.RemoteAddr)
 	if !trustProxy {
 		return peerHost
 	}
 	peerIP := net.ParseIP(peerHost)
-	if strictPeer && peerIP != nil && !ipInCIDRs(peerIP, trustedProxies) {
-		return peerIP.String()
-	}
-	xff := r.Header.Get("X-Forwarded-For")
-	if strings.TrimSpace(xff) == "" {
+	if peerIP == nil || !ipInCIDRs(peerIP, trustedProxies) {
 		if peerIP != nil {
 			return peerIP.String()
 		}
-		return "unknown"
+		return peerHost
+	}
+	xff := r.Header.Get("X-Forwarded-For")
+	if strings.TrimSpace(xff) == "" {
+		return peerIP.String()
 	}
 	parts := strings.Split(xff, ",")
 	var leftmostValid string

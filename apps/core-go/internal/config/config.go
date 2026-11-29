@@ -104,9 +104,13 @@ func load(maintenance bool) (Config, error) {
 			origins = append(origins, o)
 		}
 	}
+	// Pre-warm the CIDR cache at Load time; lookup is O(1) RLock per request.
+	_ = getTrustedProxyCIDRs(os.Getenv("TRUSTED_PROXY_CIDRS"))
 	c.HTTP.ClientIP = func(r *http.Request) string {
-		trustedProxies, strictPeer := parseTrustedProxyCIDRs(os.Getenv("TRUSTED_PROXY_CIDRS"))
-		return resolveClientIP(r, os.Getenv("TRUST_PROXY") == "1", trustedProxies, strictPeer)
+		if os.Getenv("TRUST_PROXY") != "1" {
+			return resolveClientIP(r, false, nil)
+		}
+		return resolveClientIP(r, true, getTrustedProxyCIDRs(os.Getenv("TRUSTED_PROXY_CIDRS")))
 	}
 	c.HTTP.Security = security.Options{Origins: origins, RPID: rpID, SecureCookies: production, PasswordConcurrency: 1, Keyring: LoadKeyring, ClientIP: c.HTTP.ClientIP, SMTPConfigured: os.Getenv("SEDGE_SMTP_HOST") != "" && os.Getenv("SEDGE_SMTP_FROM") != ""}
 

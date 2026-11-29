@@ -42,7 +42,7 @@ func TestDatabaseOverrideSeparatesSecretsAndData(t *testing.T) {
 	}
 }
 func TestClientIPUsesSocketUnlessProxyExplicitlyTrusted(t *testing.T) {
-	for _, name := range []string{"SEDGE_RESOURCES_FILE", "SEDGE_TARGETS_FILE", "NODE_ENV", "PORT", "HOST"} {
+	for _, name := range []string{"SEDGE_RESOURCES_FILE", "SEDGE_TARGETS_FILE", "NODE_ENV", "PORT", "HOST", "TRUSTED_PROXY_CIDRS"} {
 		t.Setenv(name, "")
 	}
 	t.Setenv("TRUST_PROXY", "")
@@ -56,8 +56,20 @@ func TestClientIPUsesSocketUnlessProxyExplicitlyTrusted(t *testing.T) {
 	if c.HTTP.ClientIP(r) != "203.0.113.8" {
 		t.Fatal("untrusted forwarded header used")
 	}
+	// Fail-closed: TRUST_PROXY=1 without TRUSTED_PROXY_CIDRS must still reject XFF from an untrusted public peer.
 	t.Setenv("TRUST_PROXY", "1")
-	if c.HTTP.ClientIP(r) != "198.51.100.9" {
-		t.Fatal("trusted proxy address ignored")
+	if got := c.HTTP.ClientIP(r); got != "203.0.113.8" {
+		t.Fatalf("untrusted public peer spoofed XFF: got %q", got)
+	}
+	// Trusted loopback reverse proxy honors XFF.
+	r.RemoteAddr = "127.0.0.1:12345"
+	if got := c.HTTP.ClientIP(r); got != "198.51.100.9" {
+		t.Fatalf("trusted loopback proxy address ignored: got %q", got)
+	}
+	// Explicit TRUSTED_PROXY_CIDRS allows a designated external proxy peer.
+	t.Setenv("TRUSTED_PROXY_CIDRS", "203.0.113.8/32")
+	r.RemoteAddr = "203.0.113.8:12345"
+	if got := c.HTTP.ClientIP(r); got != "198.51.100.9" {
+		t.Fatalf("explicitly trusted proxy address ignored: got %q", got)
 	}
 }

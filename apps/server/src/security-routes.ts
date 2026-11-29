@@ -120,13 +120,23 @@ function normalizeIP(raw: string): string {
   if (trimmed.startsWith('::ffff:')) return trimmed.slice(7);
   return trimmed;
 }
+let cachedProxyRaw = '\0';
+let cachedProxyEntries: string[] = [];
+function configuredProxyCIDRs(): string[] {
+  const raw = String(process.env.TRUSTED_PROXY_CIDRS || '');
+  if (raw !== cachedProxyRaw) {
+    cachedProxyRaw = raw;
+    cachedProxyEntries = raw
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  return cachedProxyEntries;
+}
 function isTrustedProxyIP(raw: string): boolean {
   const ip = normalizeIP(raw);
   if (!ip) return false;
-  const configured = String(process.env.TRUSTED_PROXY_CIDRS || '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const configured = configuredProxyCIDRs();
   if (configured.length > 0) {
     return configured.some((entry) => {
       const [base, prefixStr] = entry.split('/');
@@ -173,12 +183,10 @@ function isTrustedProxyIP(raw: string): boolean {
 }
 export function requestNetwork(c: any) {
   const peer = normalizeIP(peerAddress(c));
-  const strictPeer = String(process.env.TRUSTED_PROXY_CIDRS || '').trim() !== '';
   let ip = peer;
-  if (
-    process.env.TRUST_PROXY === '1' &&
-    (!strictPeer || !peer || isTrustedProxyIP(peer))
-  ) {
+  // Fail-closed: when a real TCP peer exists, only honor XFF if the peer is a
+  // trusted proxy (defaulting to loopback + RFC1918, or TRUSTED_PROXY_CIDRS).
+  if (process.env.TRUST_PROXY === '1' && (!peer || isTrustedProxyIP(peer))) {
     const hops = String(c.req.header('x-forwarded-for') || '')
       .split(',')
       .map((s) => normalizeIP(s))

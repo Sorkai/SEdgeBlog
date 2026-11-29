@@ -13,7 +13,7 @@
 | 指标 / 门禁 | 审计前基线 | 修复后结果 |
 | --- | --- | --- |
 | `npm run verify` | 通过（523 单测：522 通过 / 1 跳过；首屏 141.5 KiB raw / 51.1 KiB gzip） | **通过**（523 单测：522 通过 / 1 跳过；首屏 141.5 KiB raw / 51.1 KiB gzip；1081 路径 / 0 隐私违规） |
-| `npm run verify:go` | **失败**（`internal/themes` `TestPackageDigestMatchesExistingNodeThemes` 摘要失配） | **通过**（`go vet` + 全包 `go test -race` + 36 例 HTTP 差分 + 3 阶段接管演练全绿） |
+| `npm run verify:go` | **失败**（`internal/themes` `TestPackageDigestMatchesExistingNodeThemes` 摘要失配，源自本轮前提交 `e5db91b` 重排主题 `.astro` 后未同步基线） | **通过**（`go vet` + 全包 `go test -race` + 36 例 HTTP 差分 + 3 阶段接管演练全绿） |
 | `npm run test:go:native` | **失败**（同上） | **通过**（含 libvips/ffmpeg 原生媒体测试全绿） |
 | `npm run audit:dependencies` | 0 高危漏洞 | **0 高危漏洞**（3 份 lockfile 全绿） |
 | `govulncheck ./...` | 0 条可达漏洞 | **0 条可达漏洞** |
@@ -43,9 +43,9 @@
 
 ### Batch 2 — P1 安全边界加固（`cfe2623`）
 
-1. **`TRUST_PROXY=1` 伪造 `X-Forwarded-For` 绕过限流**（`apps/core-go/internal/config/proxy.go`、`apps/core-go/internal/config/proxy_test.go`、`apps/core-go/internal/config/config.go`、`apps/server/src/security-routes.ts`）：Go 与 Node 统一改为**从右向左**解析 `X-Forwarded-For`（跳过可信代理跳），并支持 `TRUSTED_PROXY_CIDRS` 严格校验直连对端 IP。
+1. **`TRUST_PROXY=1` 伪造 `X-Forwarded-For` 绕过限流**（`apps/core-go/internal/config/proxy.go`、`apps/core-go/internal/config/proxy_test.go`、`apps/core-go/internal/config/config.go`、`apps/server/src/security-routes.ts`）：Go 与 Node 统一改为**fail-closed**（仅直连对端属于默认回环/RFC1918 或显式 `TRUSTED_PROXY_CIDRS` 时才采信 `X-Forwarded-For`，否则退回直连对端 IP）并**从右向左**解析跳点；CIDR 列表按配置值缓存预解析，热路径无重复解析开销。
 2. **在线主题更新安装缺 step-up**（`apps/core-go/internal/security/authorization.go`、`apps/core-go/internal/httpapi/theme_updates.go`）：将 `/api/admin/theme-updates/install` 加入 `isStepUpRoute` 并在 `runThemeUpdate` 内对浏览器会话强制执行 `RequireStepUp`。
-3. **搜索推送 SSRF 与重定向防护**（`apps/core-go/internal/searchsubmit/config.go`、`apps/core-go/internal/searchsubmit/client_test.go`）：禁止 HTTP 客户端跟随重定向（防止百度 query token 泄露与重定向 SSRF），在代理校验与 `DialContext` 中阻断云元数据及链路本地地址（`169.254.0.0/16`、`100.100.100.200`、`fe80::/10`、`fd00:ec2::254`、`metadata.google.internal`）。
+3. **搜索推送 SSRF 与重定向防护**（`apps/core-go/internal/searchsubmit/config.go`、`apps/core-go/internal/searchsubmit/client_test.go`）：禁止 HTTP 客户端跟随重定向（行为变更：百度/IndexNow/Google 为固定端点，3xx 将直接判失败，防止百度 query token 泄露与重定向 SSRF）；改用标准库 `net.Dialer.Control` 阻断云元数据及链路本地地址（`169.254.0.0/16`、`100.100.100.200`、`fe80::/10`、`fd00:ec2::254`、`metadata.google.internal`），同时保留 Happy Eyeballs 多地址回退。
 4. **Go HTTP 中间件补齐 `Sec-Fetch-Site: cross-site` 拦截**（`apps/core-go/internal/httpapi/app.go`、`apps/core-go/internal/httpapi/app_test.go`）：与 Node 兼容核心对齐，拒绝带 `Sec-Fetch-Site: cross-site` 的非 `GET`/`HEAD` API 请求。
 
 ### Batch 3 — P1 Go 稳定性、并发锁与恢复一致性（`d2e349a`）
@@ -53,7 +53,7 @@
 1. **`runner` 吞错与 warm 槽位卡死**（`apps/core-go/internal/runner/execution.go`、`apps/core-go/internal/runner/warm.go`）：记录 `saveLocked`/`saveWarmLocked` 错误；`cleanupWarmJob` 持久化失败时将槽位标记为 `stopping` 以触发回收而非永久停在 `busy`。
 2. **`installation` 控制文件与变更日志吞错**（`apps/core-go/internal/installation/changes.go`）：处理 `writeControl(false)`、`forgetChange()` 与 `Stop(ctx)` 错误。
 3. **`database.TryTx` 与 `operations/worker` 心跳锁**（`apps/core-go/internal/database/store.go`、`apps/core-go/internal/operations/worker.go`）：`TryTx` 在恢复 `PRAGMA busy_timeout` 失败时通过 `driver.ErrBadConn` 丢弃连接并在 `Commit` 映射 `ErrWriterBusy`；`operations/worker` 检测到 `ops_lock` 心跳失败或 `RowsAffected != 1` 时立即取消执行上下文。
-4. **Supervisor 强杀兜底与恢复一致性**（`apps/core-go/internal/updater/supervisor.go`、`apps/core-go/internal/operations/archive.go`）：`supervisor` 停机等待增加 35s 超时 + `SIGKILL` 兜底；`archive.go` 恢复时重置 `search_submissions` 中 `sending` 状态为 `queued`，并在释放缺失 `artifact_dir` 时同步将带待部署任务的 release/job 重置为 `queued`（与 Node `archive.ts` 对齐）。
+4. **Supervisor 强杀兜底与恢复一致性**（`apps/core-go/internal/updater/supervisor.go`、`apps/core-go/cmd/sedge-updater/main.go`、`apps/core-go/internal/operations/archive.go`）：`supervisor` 停机等待增加 35s 超时（高于子进程 30s 优雅停机预算）+ `SIGKILL` 兜底，`serve` 的 `<-schedulerDone` 增加 `shutdown.Done()` 超时保护；`archive.go` 恢复时重置 `search_submissions` 中 `sending` 状态为 `queued`，并在释放缺失 `artifact_dir` 时同步重置 `releases.state='queued'` 与 `jobs`（`state='queued', attempts=0, next_attempt=0, lease_owner=NULL, lease_until=NULL`，与 Node `archive.ts` 完全对齐）。
 
 ### Batch 4 — P1 前端后台内存泄漏与交互缺陷（`55e3852`）
 

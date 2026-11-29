@@ -313,7 +313,10 @@ func run() error {
 		if err := two.Shutdown(shutdown); err != nil {
 			_ = two.Close()
 		}
-		<-schedulerDone
+		select {
+		case <-schedulerDone:
+		case <-shutdown.Done():
+		}
 		_ = engine.Shutdown(shutdown)
 		return runErr
 	}

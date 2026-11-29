@@ -721,10 +721,10 @@ func (s *Service) restoreState(ctx context.Context, db *database.Store, stage, d
 					return qErr
 				}
 				if queued != nil {
-					if _, e = db.Exec(ctx, "UPDATE releases SET state='queued' WHERE id=? AND state='built'", releaseID); e != nil {
+					if _, e = db.Exec(ctx, "UPDATE releases SET state='queued' WHERE id=?", releaseID); e != nil {
 						return e
 					}
-					if _, e = db.Exec(ctx, "UPDATE jobs SET state='queued',lease_owner=NULL,lease_until=NULL WHERE release_id=? AND kind='build' AND state='succeeded'", releaseID); e != nil {
+					if _, e = db.Exec(ctx, "UPDATE jobs SET state='queued',attempts=0,next_attempt=0,lease_owner=NULL,lease_until=NULL WHERE release_id=?", releaseID); e != nil {
 						return e
 					}
 				}

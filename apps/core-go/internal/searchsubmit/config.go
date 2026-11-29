@@ -6,7 +6,6 @@
 package searchsubmit
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -275,32 +275,27 @@ func (c Credentials) Configured(engine Engine, settings Settings) bool {
 // NewClient builds the HTTP client for one engine. Only the Google client uses
 // a proxy; the other two are direct so a broken proxy cannot silently take down
 // channels that work. Redirects are disabled to avoid SSRF or leaking query
-// tokens, and cloud metadata/link-local IPs are rejected at dial time.
+// tokens, and net.Dialer.Control rejects cloud metadata/link-local IPs while
+// preserving standard library Happy Eyeballs multi-address fallback.
 func NewClient(engine Engine, settings Settings) (*http.Client, error) {
-	dialer := &net.Dialer{Timeout: Timeout}
+	dialer := &net.Dialer{
+		Timeout: Timeout,
+		Control: func(_ string, address string, _ syscall.RawConn) error {
+			host, _, err := net.SplitHostPort(address)
+			if err != nil {
+				return err
+			}
+			if isBlockedMetadataIP(net.ParseIP(host)) {
+				return errors.New("目标地址被安全策略拒绝")
+			}
+			return nil
+		},
+	}
 	transport := &http.Transport{
 		Proxy:                 nil,
+		DialContext:           dialer.DialContext,
 		ResponseHeaderTimeout: Timeout,
 		TLSHandshakeTimeout:   Timeout,
-		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			host, port, err := net.SplitHostPort(addr)
-			if err != nil {
-				return nil, err
-			}
-			ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
-			if err != nil {
-				return nil, err
-			}
-			for _, ipAddr := range ips {
-				if isBlockedMetadataIP(ipAddr.IP) {
-					return nil, errors.New("目标地址被安全策略拒绝")
-				}
-			}
-			if len(ips) == 0 {
-				return nil, errors.New("目标地址无法解析")
-			}
-			return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].IP.String(), port))
-		},
 	}
 	if engine == EngineGoogle && settings.Proxy != "" {
 		if err := validateProxy(settings.Proxy); err != nil {
