@@ -1,0 +1,309 @@
+package updaterhost
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// EnvFile is the single line of the compose `.env` the updater owns. Everything
+// else in that file belongs to the operator and must survive byte for byte.
+const envImageKey = "SEDGE_CORE_IMAGE="
+
+func envPath(dir string) string { return filepath.Join(dir, ".env") }
+
+func readEnv(dir string) ([]byte, string, error) {
+	raw, err := os.ReadFile(envPath(dir))
+	if err != nil {
+		return nil, "", err
+	}
+	current := ""
+	for _, line := range strings.Split(string(raw), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, envImageKey) {
+			current = strings.TrimPrefix(trimmed, envImageKey)
+		}
+	}
+	return raw, current, nil
+}
+
+// replaceImage rewrites only the SEDGE_CORE_IMAGE assignment, keeping comments,
+// ordering and every unrelated variable. A file without that key is refused
+// rather than guessed at.
+func replaceImage(raw []byte, image string) ([]byte, error) {
+	if strings.ContainsAny(image, " \t\r\n\"'") {
+		return nil, errors.New("invalid image reference")
+	}
+	lines := strings.Split(string(raw), "\n")
+	found := 0
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if !strings.HasPrefix(trimmed, envImageKey) {
+			continue
+		}
+		found++
+		comment := ""
+		if index := strings.Index(line, " #"); index > 0 {
+			comment = line[index:]
+		}
+		lines[i] = envImageKey + image + comment
+	}
+	if found == 0 {
+		return nil, errors.New(".env has no SEDGE_CORE_IMAGE line")
+	}
+	if found > 1 {
+		return nil, errors.New(".env defines SEDGE_CORE_IMAGE more than once")
+	}
+	return []byte(strings.Join(lines, "\n")), nil
+}
+
+func atomicWrite(path string, raw []byte) error {
+	dir := filepath.Dir(path)
+	temp, err := os.CreateTemp(dir, ".env-")
+	if err != nil {
+		return err
+	}
+	name := temp.Name()
+	defer os.Remove(name)
+	if _, err = temp.Write(raw); err == nil {
+		err = temp.Sync()
+	}
+	closeErr := temp.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if err = os.Chmod(name, 0600); err != nil {
+		return err
+	}
+	if err = os.Rename(name, path); err != nil {
+		return err
+	}
+	directory, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer directory.Close()
+	return directory.Sync()
+}
+
+// Docker wraps the CLI calls the sidecar makes. Every argument is passed as an
+// array element; no shell is involved.
+type Docker struct {
+	ComposeDir    string
+	ComposeFile   string
+	Project       string
+	ContainerName string
+}
+
+func (d *Docker) run(ctx context.Context, timeout time.Duration, args ...string) (string, error) {
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	command := exec.CommandContext(runCtx, "docker", args...)
+	command.Dir = d.ComposeDir
+	command.Env = []string{
+		"PATH=/usr/local/bin:/usr/bin:/bin",
+		"HOME=/tmp",
+		"DOCKER_CONFIG=/tmp/.docker",
+	}
+	var stdout, stderr bytes.Buffer
+	command.Stdout = &limitedWriter{buffer: &stdout, limit: 1 << 20}
+	command.Stderr = &limitedWriter{buffer: &stderr, limit: 1 << 20}
+	if err := command.Run(); err != nil {
+		if runCtx.Err() == context.DeadlineExceeded {
+			return "", errors.New("docker command timed out")
+		}
+		message := strings.TrimSpace(stderr.String())
+		if message == "" {
+			message = "docker command failed"
+		}
+		return "", errors.New(sanitize(message))
+	}
+	return strings.TrimSpace(stdout.String()), nil
+}
+
+// sanitize keeps log output free of registry credentials that a CLI may echo.
+func sanitize(message string) string {
+	if len(message) > 800 {
+		message = message[:800]
+	}
+	for _, line := range strings.Split(message, "\n") {
+		if strings.Contains(line, "Authorization") || strings.Contains(line, "password") {
+			return "docker command failed (details redacted)"
+		}
+	}
+	return message
+}
+
+func (d *Docker) Pull(ctx context.Context, image string) error {
+	_, err := d.run(ctx, 10*time.Minute, "pull", image)
+	return err
+}
+
+func (d *Docker) ComposeUp(ctx context.Context) error {
+	args := []string{"compose", "-p", d.Project, "-f", filepath.Join(d.ComposeDir, d.ComposeFile), "up", "-d", "core"}
+	_, err := d.run(ctx, 5*time.Minute, args...)
+	return err
+}
+
+func (d *Docker) ContainerID(ctx context.Context) string {
+	out, err := d.run(ctx, 30*time.Second, "compose", "-p", d.Project, "-f", filepath.Join(d.ComposeDir, d.ComposeFile), "ps", "-q", "core")
+	if err != nil {
+		return ""
+	}
+	return strings.Split(out, "\n")[0]
+}
+
+type limitedWriter struct {
+	buffer *bytes.Buffer
+	limit  int
+}
+
+func (w *limitedWriter) Write(p []byte) (int, error) {
+	if remaining := w.limit - w.buffer.Len(); remaining > 0 {
+		if len(p) < remaining {
+			w.buffer.Write(p)
+		} else {
+			w.buffer.Write(p[:remaining])
+		}
+	}
+	return len(p), nil
+}
+
+// Backup asks the running core for a consistent SQLite snapshot. The token is
+// written by the core into the shared socket directory; it never travels over
+// TCP and never appears in a command line.
+type Backup struct {
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256"`
+	Size   int64  `json:"size"`
+}
+
+func backupCore(ctx context.Context, coreURL, token string) (Backup, error) {
+	out := Backup{}
+	if token == "" {
+		return out, errors.New("core backup token missing")
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(coreURL, "/")+"/internal/backup", nil)
+	if err != nil {
+		return out, err
+	}
+	request.Header.Set("X-Sedge-Updater-Token", token)
+	client := &http.Client{Timeout: 2 * time.Minute}
+	response, err := client.Do(request)
+	if err != nil {
+		return out, errors.New("core backup endpoint unavailable")
+	}
+	defer response.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(response.Body, 1<<16))
+	if err != nil {
+		return out, err
+	}
+	if response.StatusCode != http.StatusOK {
+		return out, fmt.Errorf("core backup answered HTTP %d", response.StatusCode)
+	}
+	var envelope struct {
+		Data Backup `json:"data"`
+	}
+	if json.Unmarshal(raw, &envelope) != nil || envelope.Data.Path == "" || len(envelope.Data.SHA256) != 64 || envelope.Data.Size <= 0 {
+		return out, errors.New("core backup receipt invalid")
+	}
+	if !filepath.IsAbs(envelope.Data.Path) {
+		return out, errors.New("core backup path invalid")
+	}
+	return envelope.Data, nil
+}
+
+func readCoreToken(stateDir string) string {
+	raw, err := os.ReadFile(filepath.Join(stateDir, "core-token"))
+	if err != nil {
+		return ""
+	}
+	token := strings.TrimSpace(string(raw))
+	if len(token) != 64 {
+		return ""
+	}
+	return token
+}
+
+// waitHealthy polls the core's own health route. It returns nil only for HTTP
+// 200; anything else keeps polling until the deadline.
+func waitHealthy(ctx context.Context, url string, timeout time.Duration) error {
+	client := &http.Client{Timeout: 5 * time.Second}
+	deadline := time.Now().Add(timeout)
+	for {
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			return err
+		}
+		response, err := client.Do(request)
+		if err == nil {
+			io.Copy(io.Discard, io.LimitReader(response.Body, 1<<16))
+			response.Body.Close()
+			if response.StatusCode == http.StatusOK {
+				return nil
+			}
+		}
+		if time.Now().After(deadline) {
+			return errors.New("core health check timed out")
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
+// readHealthVersion returns the version the running core reports. The admin page
+// shows the binary that is actually serving, not the tag someone typed.
+func readHealthVersion(ctx context.Context, url string) (string, error) {
+	client := &http.Client{Timeout: 5 * time.Second}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return "", err
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return "", err
+	}
+	defer response.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(response.Body, 1<<16))
+	if err != nil || response.StatusCode != http.StatusOK {
+		return "", errors.New("core health unavailable")
+	}
+	var payload struct {
+		Version string `json:"version"`
+	}
+	if json.Unmarshal(raw, &payload) != nil || len(payload.Version) > 100 {
+		return "", errors.New("core health payload invalid")
+	}
+	return payload.Version, nil
+}
+
+func digestFile(path string) (string, int64, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", 0, err
+	}
+	defer file.Close()
+	hash := sha256.New()
+	size, err := io.Copy(hash, file)
+	if err != nil {
+		return "", 0, err
+	}
+	return hex.EncodeToString(hash.Sum(nil)), size, nil
+}
