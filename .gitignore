@@ -54,3 +54,9 @@ backups/
 .backups/
 *.bak
 *.backup
+
+# 本机 `go build` 产物：镜像里由 Dockerfile.core / Dockerfile.updater 编译，
+# 不随仓库分发。放错位置会让 `git add -A` 把几十 MB 的二进制扫进历史。
+/apps/core-go/sedge
+/apps/core-go/sedge-image
+/apps/core-go/sedge-updater

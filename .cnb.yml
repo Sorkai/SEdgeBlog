@@ -7,16 +7,15 @@
 #   是根本没跑，门禁等于不存在。因此 `.github/workflows/ci.yml` 已删除，
 #   代码推送到 GitHub 不再触发任何 Actions；日常验证全部在这里跑。
 #
-#   两个 `online-update-*` 手动发行工作流**留在 GitHub**（仅 workflow_dispatch
-#   能触发，push 不会命中）。它们依赖 GitHub 侧的签名密钥、TUF 元数据与 GHCR
-#   制品，迁到 CNB 需要单独一轮并补齐密钥托管；本轮只搬日常 CI，不动发行路径。
-#   `tools/update-release/test_updater.py` 也要读那份工作流文件，删掉会连带弄红。
+#   两个 `online-update-*` 手动发行工作流已随 TUF 在线更新一并删除（2026-11-30）：
+#   现在只有一个 CNB 更新边车，它只认本仓库制品库里的 `vX.Y.Z` 稳定标签，不再
+#   需要 GitHub 侧签名密钥、TUF 元数据或 GHCR 制品。发行就是给这个仓库打 tag。
 #
 # 分工：本文件只写「用哪个镜像、按什么顺序跑哪一步」。检查项本身仍在
 # `package.json` 的 npm 脚本里，本地 `npm run verify` 就是 validate 流水线的复现，
 # 出问题能一步一跑地定位。
 #
-# 同一个文件也负责发布镜像：main 推送后构建六个镜像推到 CNB 制品库，服务器只
+# 同一个文件也负责发布镜像：main 推送后构建两个镜像推到 CNB 制品库，服务器只
 # `docker pull`，不在服务器上构建。地址、标签与拉取步骤见 docs/container-images.md。
 #
 # 平台事实（2026-10-29 用临时探针分支实测，别照抄 GitHub 版作业的假设）：
@@ -49,8 +48,6 @@
 #     上面第 2 条。要恢复它，只有两条路：给 CNB 接一台有真实 docker socket 的
 #     构建机，或把验收脚本改成在容器网络内自证（改的是验收脚本，需单独评审）。
 #     在两者都没有之前，它只能在本机跑：`npm run test:go:stack`。
-#   - `container-node-compat` 只保留「镜像能构建」这一步。启动与 HTTP 冒烟同理
-#     不可执行，不要把它当作覆盖了启动路径。
 #
 # 审计门禁的来龙去脉：这套门禁长期没真跑起来，2026-10-29 首跑就红在 20 条公告上
 # （9 high、1 critical）。同日完成依赖升级，high/critical 已清零。
@@ -93,25 +90,18 @@
 # ── 镜像的依赖路径 ─────────────────────────────────────────────────────────
 #
 # 按各 Dockerfile 的 COPY 指令列，不是按目录猜。改这里之前先看对应 Dockerfile。
-# 分三组是因为六条镜像的技术栈并不相同：改 Go 业务代码时再重建 Node 兼容镜像
-# 纯属白跑，改后台前端时重建 runner / media / upload 同理。
-#
-# 粒度是「技术栈」而不是「单个包」：Go 五条镜像共用 apps/core-go 这一个 module，
-# Dockerfile.runner 与 Dockerfile.upload 直接 `COPY apps/core-go ./`，所以改
-# internal/ 下任何包都必须重建它们；media 虽然只 COPY 六个子目录，这里仍归入
-# Go 组——多跑一条的代价远小于漏建一条。
+# 现在只有两个镜像：sedge-core 与 sedge-updater，后者只编译 Go 二进制。
 #
 # docs 下两份 Go 许可产物被所有 Go 镜像 COPY（`/usr/share/licenses/sedge/`），
 # 所以它们必须出现在 Go 组的路径里，不能按「docs 都是文档」一概排除。
 
-# Node 技术栈：admin 后台、站点、Node 兼容核心、共享包、主题、入口脚本。
+# Node 技术栈：admin 后台、站点、共享包、主题、按需执行的入口脚本。
 .x-paths-node: &paths-node
   - 'package.json'
   - 'package-lock.json'
   - 'tsconfig.json'
   - 'apps/admin/**'
   - 'apps/site/**'
-  - 'apps/server/**'
   - 'packages/**'
   - 'themes/**'
   - 'tools/theme-runner-entry.ts'
@@ -121,9 +111,6 @@
   - 'tools/recover-account.ts'
   - 'tools/executor-entry.ts'
   - 'tools/executor-io.ts'
-  - 'tools/executor-warm.ts'
-  - 'tools/executor-warm-bridge.ts'
-  - 'Dockerfile.theme-builder'
   - 'Dockerfile*'
   - 'tools/ci/build-image.sh'
 
@@ -143,7 +130,6 @@
   - 'tsconfig.json'
   - 'apps/admin/**'
   - 'apps/site/**'
-  - 'apps/server/**'
   - 'apps/core-go/**'
   - 'packages/**'
   - 'themes/**'
@@ -154,7 +140,6 @@
   - 'tools/recover-account.ts'
   - 'docs/go-third-party-notices.txt'
   - 'docs/go-dependency-licenses.json'
-  - 'Dockerfile.theme-builder'
   - 'Dockerfile*'
   - 'tools/ci/build-image.sh'
 
@@ -169,7 +154,6 @@
 .x-paths-web: &paths-web
   - 'apps/admin/**'
   - 'apps/site/**'
-  - 'apps/server/**'
   - 'packages/**'
   - 'themes/**'
   - 'tests/**'
@@ -285,25 +269,6 @@ main:
         - name: 部署编排与 CI 配置的格式
           script: npm run check:format
           timeout: 10m
-
-    # 兼容路径：根目录 Dockerfile 是保留给迁移回退与差分测试的 Node/tsx 核心。
-    # 这里只验证镜像能构建出来；启动与 HTTP 冒烟需要能访问发布端口的环境，
-    # 见文件头第 2 条。
-    - &container-node-compat
-      name: container-node-compat
-      ifModify: *paths-node
-      docker:
-        image: node:24-bookworm
-      services:
-        - docker
-      stages:
-        - name: 构建 Node 兼容镜像（不含启动冒烟）
-          script: |
-            echo '注意：本流水线只覆盖镜像构建，未覆盖启动与 HTTP 冒烟。'
-            echo '冒烟需要宿主的真实 docker socket：node tools/docker-smoke.mjs'
-            docker build -t sedgeblog:local .
-            docker image inspect sedgeblog:local --format 'image built: {{.Id}}'
-          timeout: 40m
 
     # Go 核心：镜像锁定到 go.mod 的准确版本——`tools/generate-go-notices.py --check`
     # 会比对 GOVERSION 与 go.mod 的 `go` 行，用 `golang:1.27` 这种浮动补丁标签会
@@ -472,14 +437,9 @@ main:
 
     # 以下是镜像发布，不是检查。服务器只从制品库拉取，不在服务器上构建：
     #   <registry>/<repo>/sedge-core     Dockerfile.core      Go 核心
-    #   <registry>/<repo>/sedge-runner   Dockerfile.runner    控制器
-    #   <registry>/<repo>/sedge-executor Dockerfile.executor  render/build 执行器
-    #   <registry>/<repo>/sedge-media    Dockerfile.media     原生媒体处理
-    #   <registry>/<repo>/sedge-upload   Dockerfile.upload    上传执行器
-    #   <registry>/<repo>/sedge-node     Dockerfile           兼容/回退用的 Node 核心
-    # 前五个就是发行工作流构建的同一套五镜像，少一个都起不了 stack。
+    #   <registry>/<repo>/sedge-updater  Dockerfile.updater   更新边车
     #
-    # 一条流水线一个镜像，是为了让构建并行、并且一个镜像坏了不挡住其他五个。
+    # 一条流水线一个镜像，是为了让构建并行、并且一个镜像坏了不挡住另一个。
     # 每条都要自己的 docker 边车（见文件头第 2 条：能构建、能推送，但发布端口在
     # 任务容器里不可达，所以这里不做启动冒烟）。
     #
@@ -498,72 +458,23 @@ main:
           script: bash tools/ci/build-image.sh core Dockerfile.core
           timeout: 60m
 
-    - &image-runner
-      name: image-runner
+    - &image-updater
+      name: image-updater
       ifModify: *paths-go
       docker:
         image: debian:bookworm-slim
       services:
         - docker
       stages:
-        - name: 构建并推送 sedge-runner
-          script: bash tools/ci/build-image.sh runner Dockerfile.runner
-          timeout: 60m
-
-    - &image-executor
-      name: image-executor
-      ifModify: *paths-node
-      docker:
-        image: debian:bookworm-slim
-      services:
-        - docker
-      stages:
-        - name: 构建并推送 sedge-executor
-          script: bash tools/ci/build-image.sh executor Dockerfile.executor
-          timeout: 60m
-
-    - &image-media
-      name: image-media
-      ifModify: *paths-go
-      docker:
-        image: debian:bookworm-slim
-      services:
-        - docker
-      stages:
-        - name: 构建并推送 sedge-media
-          script: bash tools/ci/build-image.sh media Dockerfile.media
-          timeout: 60m
-
-    - &image-upload
-      name: image-upload
-      ifModify: *paths-go
-      docker:
-        image: debian:bookworm-slim
-      services:
-        - docker
-      stages:
-        - name: 构建并推送 sedge-upload
-          script: bash tools/ci/build-image.sh upload Dockerfile.upload
-          timeout: 60m
-
-    - &image-node
-      name: image-node
-      ifModify: *paths-node
-      docker:
-        image: debian:bookworm-slim
-      services:
-        - docker
-      stages:
-        - name: 构建并推送 sedge-node
-          script: bash tools/ci/build-image.sh node Dockerfile
-          timeout: 60m
+        - name: 构建并推送 sedge-updater
+          script: bash tools/ci/build-image.sh updater Dockerfile.updater
+          timeout: 30m
 
   # PR 走同一套检查。CNB 的 PR 构建跑在源分支与目标分支**预合并**后的代码上。
   # 用 YAML 锚点复用上面的定义：几份配置逐字重复容易改漏一处，而锚点在 YAML
   # 解析阶段就已展开，平台拿到的是完整配置，不依赖 CNB 自己的模板能力。
   pull_request:
     - *validate
-    - *container-node-compat
     - *go-core
     - *browser-e2e
     - *confidentiality-output
@@ -576,8 +487,4 @@ main:
 $:
   tag_push:
     - *image-core
-    - *image-runner
-    - *image-executor
-    - *image-media
-    - *image-upload
-    - *image-node
+    - *image-updater

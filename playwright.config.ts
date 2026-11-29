@@ -45,14 +45,15 @@ export default defineConfig({
   projects: engines.map((name) => ({ name, use: { browserName: name } })),
   webServer: [
     {
-      // apps/server/src/index.ts, the entry `npm run dev` runs, without the
-      // file watcher. Only the database location and the disabled background
-      // worker differ from a developer's own `npm run dev`.
-      command: 'npx tsx apps/server/src/index.ts',
+      // The real Go core binary, built on demand into .local/ and seeded with
+      // the disposable owner before it takes the instance lock. Only the
+      // database location and the disabled background worker differ from a
+      // developer's own `sedge serve`.
+      command: 'bash tools/e2e/core.sh serve',
       cwd: process.cwd(),
       url: `http://127.0.0.1:${corePort}/health`,
       reuseExistingServer: false,
-      timeout: 120_000,
+      timeout: 180_000,
       env: {
         ...cleanEnvironment(),
         HOST: '127.0.0.1',

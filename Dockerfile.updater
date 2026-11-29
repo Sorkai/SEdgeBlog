@@ -1,35 +1,38 @@
 # syntax=docker/dockerfile:1
-# Native amd64/arm64 builders use the same pinned compiler and Debian baseline.
+# The update sidecar. It is the only container that mounts the Docker socket and
+# the only one that writes the compose `.env`; the core never sees either.
 ARG GO_IMAGE=golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea
+ARG DEBIAN_IMAGE=debian:bookworm-slim@sha256:88200866dfff7ea7f5cbcb6ec7c8a701889efe6fe859fe64d6990e4b07ea4171
+
 FROM ${GO_IMAGE} AS build
 WORKDIR /src
 COPY apps/core-go/go.mod apps/core-go/go.sum ./
 RUN go mod download
 COPY apps/core-go ./
 ARG TARGETARCH
-ARG SEDGE_RELEASE_VERSION
-ARG SEDGE_RELEASE_COMMIT
-# SQLite checkpoint/LocalActor require CGO. netgo/osusergo remove glibc NSS
-# dependencies; dynamic SQLite extensions are not an updater capability.
-ENV CGO_ENABLED=1 GOMAXPROCS=2
-SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+ARG SEDGE_RELEASE_VERSION=development
+ARG SEDGE_RELEASE_COMMIT=unknown
+# No CGO: the sidecar never links SQLite. Backup is a call into the core.
 RUN set -eu; \
-    test "$(go env GOOS)" = linux; \
     test "$(go env GOARCH)" = "$TARGETARCH"; \
-    printf '%s\n' "$SEDGE_RELEASE_VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$'; \
-    printf '%s\n' "$SEDGE_RELEASE_COMMIT" | grep -Eq '^[a-f0-9]{40}$'; \
-    mkdir -p /out; \
-    tags='netgo,osusergo,sqlite_omit_load_extension'; \
-    flags="-s -w -B 0x$SEDGE_RELEASE_COMMIT -linkmode external -extldflags '-static' -X github.com/Sorkai/SEdgeBlog/apps/core-go/internal/version.Version=$SEDGE_RELEASE_VERSION -X github.com/Sorkai/SEdgeBlog/apps/core-go/internal/version.Commit=$SEDGE_RELEASE_COMMIT -X github.com/Sorkai/SEdgeBlog/apps/core-go/internal/updater.Version=$SEDGE_RELEASE_VERSION"; \
-    go build -p 2 -trimpath -tags "$tags" -ldflags "$flags" -o "/out/sedge-updater-linux-$TARGETARCH" ./cmd/sedge-updater; \
-    if readelf -l "/out/sedge-updater-linux-$TARGETARCH" | grep -q INTERP; then exit 1; fi; \
-    if readelf -d "/out/sedge-updater-linux-$TARGETARCH" | grep -q NEEDED; then exit 1; fi; \
-    test "$("/out/sedge-updater-linux-$TARGETARCH" self-test)" = "$SEDGE_RELEASE_VERSION"; \
-    go test -c -p 2 -trimpath -tags "$tags" -ldflags "$flags" -o /tmp/updater-sqlite-smoke ./internal/updater; \
-    /tmp/updater-sqlite-smoke -test.run '^TestCheckpointPreservesWALAndSource$' -test.count=1 -test.v > "/out/updater-sqlite-smoke-$TARGETARCH.txt"; \
-    grep -q -- '--- PASS: TestCheckpointPreservesWALAndSource' "/out/updater-sqlite-smoke-$TARGETARCH.txt"; \
-    go version -m "/out/sedge-updater-linux-$TARGETARCH" > "/out/updater-build-$TARGETARCH.txt"
+    CGO_ENABLED=0 GOMAXPROCS=2 go build -p 2 -trimpath \
+      -ldflags="-s -w -X github.com/Sorkai/SEdgeBlog/apps/core-go/internal/version.Version=${SEDGE_RELEASE_VERSION} -X github.com/Sorkai/SEdgeBlog/apps/core-go/internal/version.Commit=${SEDGE_RELEASE_COMMIT}" \
+      -o /out/sedge-updater ./cmd/sedge-updater; \
+    test "$(/out/sedge-updater version)" = "$SEDGE_RELEASE_VERSION"
 
-FROM scratch AS export
-COPY --from=build /out/ /
-COPY docs/go-third-party-notices.txt docs/go-dependency-licenses.json /
+
+FROM ${DEBIAN_IMAGE} AS runtime
+RUN sed -i 's|deb.debian.org|mirrors.cloud.tencent.com|g' /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list 2>/dev/null; \
+    apt-get update && apt-get install -y --no-install-recommends ca-certificates curl gnupg && \
+    install -m 0755 -d /etc/apt/keyrings && \
+    curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc && \
+    chmod a+r /etc/apt/keyrings/docker.asc && \
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian bookworm stable" > /etc/apt/sources.list.d/docker.list && \
+    apt-get update && apt-get install -y --no-install-recommends docker-cli docker-compose-plugin && \
+    rm -rf /var/lib/apt/lists/* && \
+    mkdir -p /tmp/.docker && chown 1000:1000 /tmp/.docker
+COPY --from=build /out/sedge-updater /usr/local/bin/sedge-updater
+COPY docs/go-third-party-notices.txt docs/go-dependency-licenses.json /usr/share/licenses/sedge/
+ENV GOMEMLIMIT=32MiB GOMAXPROCS=1
+USER 1000:1000
+ENTRYPOINT ["/usr/local/bin/sedge-updater"]

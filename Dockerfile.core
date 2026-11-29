@@ -1,21 +1,25 @@
 # syntax=docker/dockerfile:1
+# The whole product is two images. This one is the single runtime: the Go core,
+# the built admin SPA, the theme renderer and the native image processor all live
+# here, and build/render/media jobs run as bounded child processes of the core.
 ARG GO_IMAGE=golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea
 ARG NODE_IMAGE=node:24.20.0-bookworm-slim@sha256:ba849c60be29959425b8734d57b8b4b7d56f98edd9504c9af091d5281095a71e
-ARG DEBIAN_IMAGE=debian:bookworm-slim@sha256:88200866dfff7ea7f5cbcb6ec7c8a701889efe6fe859fe64d6990e4b07ea4171
-FROM ${NODE_IMAGE} AS admin
+
+FROM ${NODE_IMAGE} AS assets
 WORKDIR /app
+# Registry mirror only affects downloads; package-lock integrity still decides.
 RUN sed -i 's|deb.debian.org|mirrors.cloud.tencent.com|g' /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list 2>/dev/null; \
     apt-get update && apt-get install -y --no-install-recommends python3 make g++ ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json tsconfig.json ./
 COPY apps/admin/package.json ./apps/admin/package.json
 COPY apps/site/package.json ./apps/site/package.json
-COPY apps/server/package.json ./apps/server/package.json
 COPY packages/contracts/package.json ./packages/contracts/package.json
 COPY packages/render/package.json ./packages/render/package.json
 COPY packages/publisher/package.json ./packages/publisher/package.json
 COPY packages/theme-sdk/package.json ./packages/theme-sdk/package.json
 COPY packages/theme-tools/package.json ./packages/theme-tools/package.json
-# Build tools remain in this stage; the runtime only receives static admin assets.
+# Dev dependencies stay: `tsx` runs the on-demand executor entry and the SPA
+# build needs vite. The node_modules tree is shared with the runtime stage.
 RUN npm ci --include=dev --no-audit --no-fund --registry=https://mirrors.cloud.tencent.com/npm/
 COPY apps/admin/src ./apps/admin/src
 COPY apps/admin/index.html apps/admin/tsconfig.json apps/admin/vite.config.ts ./apps/admin/
@@ -23,17 +27,18 @@ COPY apps/site/src ./apps/site/src
 COPY apps/site/public ./apps/site/public
 COPY apps/site/scripts ./apps/site/scripts
 COPY apps/site/astro.config.mjs apps/site/tsconfig.json ./apps/site/
-COPY apps/server/src ./apps/server/src
 COPY packages/contracts/src ./packages/contracts/src
 COPY packages/render/src ./packages/render/src
 COPY packages/publisher/src ./packages/publisher/src
 COPY packages/theme-sdk ./packages/theme-sdk
 COPY packages/theme-tools ./packages/theme-tools
 COPY themes ./themes
-COPY tools/theme-runner-entry.ts tools/theme-runner.ts ./tools/
-COPY Dockerfile.theme-builder ./Dockerfile.theme-builder
-COPY tools/manage.ts tools/import-halo.ts tools/recover-account.ts ./tools/
+COPY tools/executor-entry.ts tools/executor-io.ts tools/theme-runner-entry.ts tools/theme-runner.ts tools/print-runtime-digest.ts ./tools/
 RUN npm run build -w @sedge/admin
+# The runtime identity is computed once, inside the image that actually renders.
+# The core reads this file at startup instead of trusting a hand-written env var.
+RUN node --import tsx tools/print-runtime-digest.ts > tools/runtime-digest.txt && \
+    test "$(wc -c < tools/runtime-digest.txt)" -eq 65
 
 
 FROM ${GO_IMAGE} AS core-build
@@ -41,24 +46,51 @@ WORKDIR /src
 COPY apps/core-go/go.mod apps/core-go/go.sum ./
 RUN go mod download
 COPY apps/core-go ./
+ARG TARGETARCH
 ARG SEDGE_RELEASE_VERSION=development
 ARG SEDGE_RELEASE_COMMIT=unknown
-RUN GOMAXPROCS=2 CGO_ENABLED=1 go build -p 2 -trimpath -ldflags="-s -w -X github.com/Sorkai/SEdgeBlog/apps/core-go/internal/version.Version=${SEDGE_RELEASE_VERSION} -X github.com/Sorkai/SEdgeBlog/apps/core-go/internal/version.Commit=${SEDGE_RELEASE_COMMIT}" -o /sedge ./cmd/sedge
+RUN set -eu; \
+    test "$(go env GOARCH)" = "$TARGETARCH"; \
+    apt-get update && apt-get install -y --no-install-recommends libvips-dev pkg-config && rm -rf /var/lib/apt/lists/*; \
+    GOMAXPROCS=2 CGO_ENABLED=1 go build -p 2 -trimpath \
+      -ldflags="-s -w -X github.com/Sorkai/SEdgeBlog/apps/core-go/internal/version.Version=${SEDGE_RELEASE_VERSION} -X github.com/Sorkai/SEdgeBlog/apps/core-go/internal/version.Commit=${SEDGE_RELEASE_COMMIT}" \
+      -o /out/sedge ./cmd/sedge; \
+    GOMAXPROCS=2 CGO_ENABLED=1 go build -p 2 -trimpath \
+      -ldflags="-s -w -X github.com/Sorkai/SEdgeBlog/apps/core-go/internal/version.Version=${SEDGE_RELEASE_VERSION} -X github.com/Sorkai/SEdgeBlog/apps/core-go/internal/version.Commit=${SEDGE_RELEASE_COMMIT}" \
+      -o /out/sedge-image ./cmd/sedge-image
 
-FROM ${DEBIAN_IMAGE} AS runtime
+
+FROM ${NODE_IMAGE} AS runtime
+ARG SEDGE_RELEASE_VERSION=development
+ARG SEDGE_RELEASE_COMMIT=unknown
 RUN sed -i 's|deb.debian.org|mirrors.cloud.tencent.com|g' /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list 2>/dev/null; \
-    apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*     && mkdir -p /data /storage-secrets && chown 1000:1000 /data /storage-secrets
-COPY --from=core-build /sedge /usr/local/bin/sedge
+    apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates libvips42 ffmpeg && rm -rf /var/lib/apt/lists/* && \
+    mkdir -p /data /storage-secrets /app && chown 1000:1000 /data /storage-secrets
+COPY --from=core-build /out/sedge /usr/local/bin/sedge
+COPY --from=core-build /out/sedge-image /usr/local/bin/sedge-image
 COPY docs/go-third-party-notices.txt docs/go-dependency-licenses.json /usr/share/licenses/sedge/
-COPY --from=admin /app/apps/admin/dist /app/apps/admin/dist
-COPY themes /app/themes
-ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 SEDGE_DB=/data/blog.sqlite SEDGE_DATA_DIR=/data SEDGE_CODE_ROOT=/app SEDGE_ADMIN_DIR=/app/apps/admin/dist SEDGE_STORAGE_SECRETS_FILE=/storage-secrets/credentials.json GOMEMLIMIT=240MiB GOMAXPROCS=2
+COPY --from=assets /app /app
+# Release metadata is read by `executor-entry.ts --describe`; values are checked
+# by CI before they reach the build.
+RUN printf '{"releaseVersion":"%s","commit":"%s"}\n' "$SEDGE_RELEASE_VERSION" "$SEDGE_RELEASE_COMMIT" > /app/tools/release.json && \
+    chown -R 1000:1000 /app/apps/admin/dist /app/tools/release.json
+ENV NODE_ENV=production \
+    ASTRO_TELEMETRY_DISABLED=1 \
+    HOST=0.0.0.0 \
+    PORT=3000 \
+    SEDGE_DB=/data/blog.sqlite \
+    SEDGE_DATA_DIR=/data \
+    SEDGE_CODE_ROOT=/app \
+    SEDGE_ADMIN_DIR=/app/apps/admin/dist \
+    SEDGE_STORAGE_SECRETS_FILE=/storage-secrets/credentials.json \
+    GOMEMLIMIT=256MiB \
+    GOMAXPROCS=2
 USER 1000:1000
 WORKDIR /app
 EXPOSE 3000
-# The runtime image carries no curl, wget or Node, so the probe is one bash
-# /dev/tcp request against the core's own /health route. start-period covers the
-# startup theme validation that must finish before HTTP is served.
+# No curl/wget in the runtime. A bash /dev/tcp request against the core's own
+# /health route is enough; start-period covers theme validation before serving.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 \
   CMD ["/bin/bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/${PORT:-3000} && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && IFS= read -r status <&3 && case \"$status\" in *' 200 '*) ;; *) exit 1;; esac"]
 ENTRYPOINT ["/usr/local/bin/sedge"]

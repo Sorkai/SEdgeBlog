@@ -8,13 +8,16 @@
     "skipLibCheck": true,
     "resolveJsonModule": true,
     "noEmit": true,
-    "types": ["node"],
+    "types": [
+      "node"
+    ],
     "allowImportingTsExtensions": true
   },
-  "exclude": ["packages/theme-sdk/src/scripts/**"],
+  "exclude": [
+    "packages/theme-sdk/src/scripts/**"
+  ],
   "include": [
     "packages/**/*.ts",
-    "apps/server/**/*.ts",
     "tools/*.ts",
     "tests/**/*.ts"
   ]

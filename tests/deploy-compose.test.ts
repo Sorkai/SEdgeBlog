@@ -32,7 +32,7 @@ function stripBuildBlocks(lines: string[]): string[] {
  * them (`:?`) where upstream has a local build tag as default. Every other default — memory,
  * port, gid — must stay byte-identical, so those are left untouched on purpose.
  */
-const imageVars = 'SEDGE_CORE_IMAGE|SEDGE_RUNNER_IMAGE';
+const imageVars = 'SEDGE_CORE_IMAGE|SEDGE_UPDATER_IMAGE';
 const normalize = (text: string): string =>
   text.replace(new RegExp(`\\$\\{(${imageVars}):[?-][^}]*\\}`, 'g'), '${$1}');
 

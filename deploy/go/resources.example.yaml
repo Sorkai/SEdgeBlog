@@ -1,7 +1,25 @@
 schemaVersion: 1
+# 四档按宿主内存选择：compact 2 GiB、standard 4 GiB、balanced 8 GiB、
+# throughput 16 GiB。档位只是容器上限，空载核心约 80–140 MiB。
+# 内存不足只打印 [WARN]，不会拒绝启动；`sedge resources doctor` 会给出建议。
 profile: standard
-# 预设为 3 GiB 实例预算；宿主机还需留出其他服务与操作系统内存。
-# 切换预设后，同时调整 compose 的 core/controller 硬限制，并重新生成 resourceRevision。
-assets:
-  antivirus:
-    enabled: false
+
+core:
+  # 容器硬上限。修改后要同步 compose 的 mem_limit（sedge resources compose 会给出）。
+  memory: 1024MiB
+  cpu: 2
+  # Go 软目标，必须低于 memory，给 libvips/Node 子进程与页缓存留出空间。
+  goMemoryTarget: 256MiB
+  maxRequests: 128
+  requestTimeout: 120s
+  readHeaderTimeout: 10s
+
+database:
+  readConnections: 4
+  cachePerConnection: 4MiB
+  busyTimeout: 5s
+
+# 可选更新边车的配额；不启用在线更新时可以保留默认值。
+updater:
+  memory: 64MiB
+  cpu: 0.25

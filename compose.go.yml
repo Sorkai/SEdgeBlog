@@ -4,7 +4,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.core
-    image: ${SEDGE_CORE_IMAGE:-sedge-core:migration-v2}
+    image: ${SEDGE_CORE_IMAGE:-sedge-core:local}
     init: true
     restart: unless-stopped
     stop_grace_period: 45s
@@ -12,11 +12,12 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    pids_limit: 128
-    mem_limit: ${SEDGE_CORE_MEMORY:-384m}
-    cpus: '1'
+    pids_limit: 256
+    mem_limit: ${SEDGE_CORE_MEMORY:-1024m}
+    cpus: '${SEDGE_CORE_CPU:-2}'
     environment:
       NODE_ENV: production
+      ASTRO_TELEMETRY_DISABLED: '1'
       HOST: 0.0.0.0
       PORT: '3000'
       SEDGE_DB: /data/blog.sqlite
@@ -24,19 +25,17 @@ services:
       SEDGE_ADMIN_DIR: /app/apps/admin/dist
       SEDGE_CODE_ROOT: /app
       SEDGE_RESOURCES_FILE: /run/config/resources.yaml
-      SEDGE_EXECUTORS_FILE: /run/config/executors.json
       SEDGE_TARGETS_FILE: /run/config/targets.json
       SEDGE_SECURITY_KEYRING_FILE: /run/config/security-keyring.json
       SEDGE_STORAGE_SECRETS_FILE: /storage-secrets/credentials.json
       SEDGE_SEARCH_CREDENTIALS_DIR: /storage-secrets/search
+      SEDGE_UPDATER_SOCKET: /updater-socket/updater.sock
       SEDGE_AUTH_ORIGINS: ${SEDGE_AUTH_ORIGINS:?set the HTTPS admin origin}
       ALLOWED_ORIGINS: ${SEDGE_AUTH_ORIGINS:?set the HTTPS admin origin}
       SEDGE_AUTH_RP_ID: ${SEDGE_AUTH_RP_ID:?set the admin hostname}
-      SEDGE_IMAGE_PROCESSOR_VERSION: ${SEDGE_IMAGE_PROCESSOR_VERSION:?set the frozen native media processor version}
       SEDGE_ASSET_AVIF: ${SEDGE_ASSET_AVIF:-0}
-      SEDGE_THEME_RUNTIME_DIGEST: ${SEDGE_THEME_RUNTIME_DIGEST:-}
-      GOMEMLIMIT: ${SEDGE_GO_MEMORY_TARGET:-240MiB}
-      GOMAXPROCS: '2'
+      GOMEMLIMIT: ${SEDGE_GO_MEMORY_TARGET:-256MiB}
+      GOMAXPROCS: ${SEDGE_CORE_CPU:-2}
     ports:
       - '127.0.0.1:${SEDGE_PORT:-3000}:3000'
     volumes:
@@ -47,92 +46,54 @@ services:
         source: ${SEDGE_ROOT:?set the installation root}/credentials
         target: /storage-secrets
       - type: bind
-        source: ${SEDGE_ROOT:?set the installation root}/runner-socket
-        target: /runner-socket
-        read_only: true
-      - type: bind
         source: ${SEDGE_ROOT:?set the installation root}/config
         target: /run/config
         read_only: true
+      - type: bind
+        source: ${SEDGE_ROOT:?set the installation root}/updater-socket
+        target: /updater-socket
     tmpfs:
-      - /tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777
-    depends_on:
-      controller:
-        condition: service_healthy
+      - /tmp:rw,nosuid,nodev,size=128m,mode=1777
     logging:
       driver: local
       options: { max-size: 10m, max-file: '3' }
-  controller:
+
+  updater:
     build:
       context: .
-      dockerfile: Dockerfile.runner
-    image: ${SEDGE_RUNNER_IMAGE:-sedge-runner:migration-v2}
+      dockerfile: Dockerfile.updater
+    image: ${SEDGE_UPDATER_IMAGE:-sedge-updater:local}
     init: true
     restart: unless-stopped
-    stop_grace_period: 30s
+    stop_grace_period: 15s
     user: '1000:1000'
     group_add:
       - '${SEDGE_DOCKER_GID:?set the Docker socket group ID}'
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    pids_limit: 128
-    mem_limit: ${SEDGE_CONTROLLER_MEMORY:-128m}
-    cpus: '0.5'
-    environment: { GOMEMLIMIT: 72MiB, GOMAXPROCS: '1' }
-    command:
-      - --config=/run/config/resources.yaml
-      - --state-dir=/runner-state
-      - --tokens-file=/run/config/runner-tokens.json
-      - --templates-file=/run/config/templates.json
-      - --disk-slots-file=/run/config/disk-slots.json
-      - --upload-policies-file=/run/config/upload-policies.json
-      - --upload-bridge-root=/upload-bridges
-      - --upload-bridge-host-root=${SEDGE_ROOT:?set the installation root}/bridges
-      - --listen=unix:/runner-socket/controller.sock
+    pids_limit: 64
+    mem_limit: 64m
+    cpus: '0.25'
+    environment:
+      GOMEMLIMIT: 32MiB
+      GOMAXPROCS: '1'
+      SEDGE_UPDATER_SOCKET: /updater-socket/updater.sock
+      SEDGE_COMPOSE_DIR: /compose
+      SEDGE_COMPOSE_PROJECT: sedgeblog-go
+      SEDGE_CORE_HEALTH_URL: http://core:3000/health
+      SEDGE_IMAGE_REPO: ${SEDGE_IMAGE_REPO:-docker.cnb.cool/sorkai/sedgeblog/sedge-core}
+      SEDGE_UPDATER_STATE: /updater-socket
     volumes:
-      - type: bind
-        source: ${SEDGE_ROOT:?set the installation root}/runner-state
-        target: /runner-state
-      - type: bind
-        source: ${SEDGE_ROOT:?set the installation root}/runner-socket
-        target: /runner-socket
-      - type: bind
-        source: ${SEDGE_ROOT:?set the installation root}/bridges
-        target: /upload-bridges
       - /var/run/docker.sock:/var/run/docker.sock
       - type: bind
-        source: ${SEDGE_ROOT:?set the installation root}/config/resources.yaml
-        target: /run/config/resources.yaml
-        read_only: true
+        source: ${SEDGE_ROOT:?set the installation root}/updater-socket
+        target: /updater-socket
       - type: bind
-        source: ${SEDGE_ROOT:?set the installation root}/config/runner-tokens.json
-        target: /run/config/runner-tokens.json
-        read_only: true
-      - type: bind
-        source: ${SEDGE_ROOT:?set the installation root}/config/templates.json
-        target: /run/config/templates.json
-        read_only: true
-      - type: bind
-        source: ${SEDGE_ROOT:?set the installation root}/config/disk-slots.json
-        target: /run/config/disk-slots.json
-        read_only: true
-      - type: bind
-        source: ${SEDGE_ROOT:?set the installation root}/config/upload-policies.json
-        target: /run/config/upload-policies.json
-        read_only: true
+        source: ${SEDGE_COMPOSE_DIR:?set the compose directory}
+        target: /compose
     tmpfs:
-      - /tmp:rw,nosuid,nodev,noexec,size=32m,mode=1777
-    # The controller exposes no HTTP port; it accepts the core's protocol on a
-    # Unix socket in the shared volume. That socket is only created after the
-    # exclusive state lock is held and every config file parses, so its presence
-    # is the readiness signal the core waits for.
-    healthcheck:
-      test: ['CMD', '/bin/sh', '-c', 'test -S /runner-socket/controller.sock']
-      interval: 15s
-      timeout: 5s
-      start_period: 30s
-      retries: 5
+      - /tmp:rw,nosuid,nodev,size=16m,mode=1777
     logging:
       driver: local
-      options: { max-size: 10m, max-file: '3' }
+      options: { max-size: 5m, max-file: '2' }

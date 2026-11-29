@@ -43,8 +43,7 @@
       "StorageConfigSchema.credentialRef.inner",
       "StoragePolicyInputSchema.name",
       "ThemeManifestSchema.name",
-      "ThemePublishInputSchema.reason.inner",
-      "UpdateSourcePlanInputSchema.candidate.name"
+      "ThemePublishInputSchema.reason.inner"
     ]
   },
   "public-path:d374fd96502c": {
@@ -110,9 +109,9 @@
       "SiteSettingsSchema.in"
     ]
   },
-  "public-http-url:3d2d2ea92a12": {
-    "source": "function isPublicHttpUrl(value){if(!/^https?:\\/\\//i.test(value)||/[\\u0000-\\u0020\\u007f\\\\]/.test(value))return false;try{const url=new URL(value);return[\"http:\",\"https:\"].includes(url.protocol)&&!!url.hostname&&!url.username&&!url.password}catch{return false}}",
-    "sha256": "3d2d2ea92a12fc0208579163c1fee34ffac703238ec4408fa2d522ea2f86f065",
+  "public-http-url:b07855b87348": {
+    "source": "function isPublicHttpUrl(value){if(!/^https?:\\/\\//i.test(value)||/[\\u0000-\\u0020\\u007f\\\\]/.test(value))return false;try{const url=new URL(value);if(url.hostname.split(\".\").some(label=>label.toLowerCase()===\"xn--\"))return false;return[\"http:\",\"https:\"].includes(url.protocol)&&!!url.hostname&&!url.username&&!url.password}catch{return false}}",
+    "sha256": "b07855b873480fe9ffd3873cb99a42cd8a70ae3e49da1f63575bb894a6fb3930",
     "locations": [
       "SiteSettingsSchema.out.siteUrl.inner"
     ]
