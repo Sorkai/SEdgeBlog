@@ -5,10 +5,10 @@
       "gzip": 50000,
       "note": "Eager admin entry: router, app shell and the shared component kit every route needs."
     },
-    "*updates*": {
-      "raw": 100000,
-      "gzip": 28200,
-      "note": "Generated contract schemas and their validator, shared by the settings, storage and update views. The chunk is named after its facade module, so the pattern follows the shared contract chunk rather than one module inside it. 2026-10-29 raised from 95000/26000 (+3.0 KiB raw, +1.5 KiB gzip) because zod went 4.5.4 → 4.6.7 to clear GHSA-mrhx-c7xc-m3w5; the validator is the bulk of this chunk and zod's unpacked size grew 6% in that bump. 4.6.6 and 4.6.7 are the same size, so pinning to the minimum fixed version saves nothing. Not a new dependency — the added bytes are the audit fix itself."
+    "src-*": {
+      "raw": 130000,
+      "gzip": 36000,
+      "note": "Generated contract schemas and their validator, shared by every view. The chunk is named after the contracts facade module (`packages/contracts/src/index.ts`). 2026-11-30: removing the update/scan contracts dropped this bundle below the split threshold, so the former `updates-*` chunk merged into this one. Total bytes fell (see the `total` budget); the per-chunk ceiling moved from 100000/28200 to 130000/36000 for the merged chunk only."
     },
     "CodeEditor*": {
       "raw": 640000,

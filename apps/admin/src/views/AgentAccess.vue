@@ -9,11 +9,6 @@ import {
   downloadLocal,
 } from '../api';
 import ErrorMessage from '../components/ErrorMessage.vue';
-import {
-  AgentUpdateScopeSchema,
-  type AgentUpdateScope,
-  type UpdateSourceList,
-} from '../../../../packages/contracts/src/updates';
 import { useRoute } from 'vue-router';
 import { confirmAction } from '../confirmation';
 interface Operation {
@@ -95,7 +90,6 @@ const operationSections = [
     title: '外观与站点设置',
     prefixes: ['themes.', 'theme-updates.', 'settings.'],
   },
-  { title: '系统更新', prefixes: ['updates.'] },
   { title: '存储与扩展', prefixes: ['storage.', 'extensions.'] },
   { title: '统计', prefixes: ['analytics.'] },
   {
@@ -279,39 +273,6 @@ const form = reactive({
   maxUploadBytes: 10485760,
   maxBatchItems: 20,
   expiresAt: '',
-});
-const updateScope = reactive<AgentUpdateScope>({
-  sourceIds: [],
-  releaseKinds: ['system'],
-  channels: ['stable'],
-  maxDownloadBytes: 0,
-  maxProbeBytes: 10485760,
-  allowedRepairActions: [],
-});
-const updateSources = ref<UpdateSourceList | null>(null),
-  updateSourceError = ref<unknown>(null);
-const hasUpdateOperations = computed(() =>
-  form.operations.some((name) => name.startsWith('updates.')),
-);
-async function loadUpdateSources() {
-  const current = generation;
-  try {
-    const value = await api<UpdateSourceList>('/admin/updates/sources');
-    if (
-      !disposed &&
-      current === generation &&
-      session.value?.role === 'owner'
-    ) {
-      updateSources.value = value;
-      updateSourceError.value = null;
-    }
-  } catch (e) {
-    if (!disposed && current === generation) updateSourceError.value = e;
-  }
-}
-watch(hasUpdateOperations, (value) => {
-  if (value && session.value?.role === 'owner' && !updateSources.value)
-    void loadUpdateSources();
 });
 const pending = computed(() =>
   plans.value.filter((p) =>
@@ -519,23 +480,6 @@ async function create() {
     error.value = new Error('请填写允许访问的内容编号。');
     return;
   }
-  let scope: AgentUpdateScope | undefined;
-  if (hasUpdateOperations.value) {
-    const parsed = AgentUpdateScopeSchema.safeParse(updateScope);
-    if (
-      session.value?.role !== 'owner' ||
-      !parsed.success ||
-      !updateScope.sourceIds.length ||
-      !updateScope.releaseKinds.length ||
-      !updateScope.channels.length
-    ) {
-      error.value = new Error(
-        '请选择更新来源、版本类别和渠道，并填写有效的更新流量预算。',
-      );
-      return;
-    }
-    scope = parsed.data;
-  }
   const current = generation;
   busy.value = true;
   try {
@@ -547,7 +491,6 @@ async function create() {
         name: form.name.trim(),
         contentIds: form.contentScope === 'selected' ? contentIds : [],
         expiresAt: expiry.toISOString(),
-        ...(scope ? { updateScope: scope } : {}),
       },
     );
     if (disposed || current !== generation || !session.value) return;
@@ -938,96 +881,6 @@ function saveToken() {
                 required
             /></label>
           </details>
-          <fieldset v-if="hasUpdateOperations">
-            <legend>更新访问范围</legend>
-            <ErrorMessage :error="updateSourceError" />
-            <p v-if="!updateSources?.profiles.length">
-              暂无可选择的更新来源，请先在系统更新中完成来源设置。
-            </p>
-            <button
-              v-if="!updateSources?.profiles.length"
-              type="button"
-              @click="loadUpdateSources"
-            >
-              重新读取来源
-            </button>
-            <label
-              v-for="source in updateSources?.profiles || []"
-              :key="source.id"
-              class="choice"
-              ><input
-                v-model="updateScope.sourceIds"
-                type="checkbox"
-                :value="source.id"
-              />{{ source.name }}</label
-            >
-            <fieldset>
-              <legend>版本类别</legend>
-              <label
-                v-for="(label, kind) in {
-                  system: '系统',
-                  theme: '主题',
-                  updater: '宿主更新器',
-                }"
-                :key="kind"
-                class="choice"
-                ><input
-                  v-model="updateScope.releaseKinds"
-                  type="checkbox"
-                  :value="kind"
-                />{{ label }}</label
-              >
-            </fieldset>
-            <fieldset>
-              <legend>版本渠道</legend>
-              <label class="choice"
-                ><input
-                  v-model="updateScope.channels"
-                  type="checkbox"
-                  value="stable"
-                />稳定版</label
-              ><label class="choice"
-                ><input
-                  v-model="updateScope.channels"
-                  type="checkbox"
-                  value="prerelease"
-                />预发行版</label
-              >
-            </fieldset>
-            <label
-              >授权期间下载总量上限（字节）<input
-                v-model.number="updateScope.maxDownloadBytes"
-                type="number"
-                min="0"
-                max="9007199254740991"
-            /></label>
-            <label
-              >授权期间测试总量上限（字节）<input
-                v-model.number="updateScope.maxProbeBytes"
-                type="number"
-                min="0"
-                max="9007199254740991"
-            /></label>
-            <fieldset v-if="form.operations.includes('updates.repair.plan')">
-              <legend>可提出的修复</legend>
-              <label
-                v-for="(label, value) in {
-                  'retry-download': '继续下载',
-                  'reconcile-update': '核对更新结果',
-                  'cleanup-operation-staging': '清理本次无引用临时文件',
-                  'resume-precommit-recovery': '续接提交前恢复',
-                  'rollback-compatible-program': '恢复兼容的旧程序',
-                }"
-                :key="value"
-                class="choice"
-                ><input
-                  v-model="updateScope.allowedRepairActions"
-                  type="checkbox"
-                  :value="value"
-                />{{ label }}</label
-              >
-            </fieldset>
-          </fieldset>
           <label
             >到期日期<input v-model="form.expiresAt" type="date" required
           /></label>

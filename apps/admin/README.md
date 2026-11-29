@@ -4,7 +4,7 @@ Vue 3 管理界面，同源运行在 `/admin/`。围绕写作、素材、投稿�
 
 ## 运行
 
-以下 `npm run dev` 启动 Node 兼容核心，适合共有写作功能。AI 连接与在线更新需要[Go 核心](../../docs/go-container-deployment.md)；完整系统更新还需[宿主纳管与同源进度代理](../../docs/online-update-guide.md)，Vite 的 API 代理不能代替该进度入口。
+以下 `npm run dev` 启动 Node 兼容核心，适合共有写作功能。AI 连接与在线更新需要[Go 核心](../../docs/go-container-deployment.md)；完整系统更新还需[宿主纳管与同源进度代理](../../docs/archive/online-update-guide.md)，Vite 的 API 代理不能代替该进度入口。
 
 先按[根目录说明](../../README.md)安装依赖、准备环境文件并初始化所有者账号。以下命令在仓库根目录的两个终端分别运行：
 
@@ -74,4 +74,4 @@ npm run build -w @sedge/admin
 - `/admin/updates` 检查版本、查看影响、下载及确认安装；`/admin/updates/sources` 配置与测试来源。宿主尚未启用时按页面提示到服务器完成纳管。
 - 安装前必须建立独立进度访问，安装期间进入 `/maintenance/updates/`；失败或断线先查原操作，不能重复提交安装。
 
-维护这些页面时核对权限、二次验证、过期计划、未知结果和窄屏流程，具体操作见[系统与主题更新](../../docs/online-update-guide.md)。
+维护这些页面时核对权限、二次验证、过期计划、未知结果和窄屏流程，具体操作见[系统与主题更新](../../docs/archive/online-update-guide.md)。

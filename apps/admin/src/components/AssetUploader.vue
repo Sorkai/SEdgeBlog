@@ -188,7 +188,7 @@ defineExpose({ refresh });
           <p v-if="record.error">{{ record.error }}</p>
           <p v-else class="muted">
             {{
-              ['processing', 'scanning', 'uploading'].includes(record.state)
+              ['processing', 'uploading'].includes(record.state)
                 ? '文件已接收，等待处理完成'
                 : '重新选择原文件后可继续上传；已接收的分片会保留。'
             }}
@@ -197,7 +197,7 @@ defineExpose({ refresh });
         <div class="upload-actions">
           <button
             v-if="
-              !['processing', 'scanning', 'uploading', 'unknown'].includes(
+              !['processing', 'uploading', 'unknown'].includes(
                 record.state,
               )
             "

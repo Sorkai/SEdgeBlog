@@ -4,7 +4,6 @@ import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import * as vue from 'vue';
-import { AgentUpdateScopeSchema } from '../../../packages/contracts/src/updates.ts';
 async function harness(query: Record<string, string> = {}) {
   const redirects: string[] = [];
   const raw = await readFile(
@@ -14,7 +13,7 @@ async function harness(query: Record<string, string> = {}) {
   const source = raw.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)![1];
   const code = ts.transpileModule(
     source +
-      '\nObject.assign(exports, {load,create,decide,reset,openForm,form,catalog,grants,plans,token,notice,error,busy,consent,consentGrant,compatibleGrants,authorizeClient,resumeOAuth,selectPreset,operationGroups,review,reviewAccess,preparePreviewAccess,updateScope,updateSources});',
+      '\nObject.assign(exports, {load,create,decide,reset,openForm,form,catalog,grants,plans,token,notice,error,busy,consent,consentGrant,compatibleGrants,authorizeClient,resumeOAuth,selectPreset,operationGroups,review,reviewAccess,preparePreviewAccess});',
     {
       compilerOptions: {
         target: ts.ScriptTarget.ES2023,
@@ -344,42 +343,3 @@ test('candidate preview access discards late ticket after logout and rejects uns
   }
 });
 
-test('update preset grants only read and analysis and requires explicit source and budget scope', async () => {
-  const h = await harness();
-  try {
-    h.catalog.value.operations = [
-      'context.get',
-      'capabilities.list',
-      'updates.status',
-      'updates.check',
-      'updates.analyze',
-      'updates.sources.list',
-      'updates.download',
-      'updates.apply.plan',
-      'updates.repair.plan',
-      'plans.execute',
-    ].map((name) => ({ name, title: name, approval: 'none' }));
-    h.selectPreset('updates');
-    assert.ok(h.form.operations.includes('updates.status'));
-    assert.ok(!h.form.operations.includes('updates.download'));
-    assert.ok(!h.form.operations.includes('updates.apply.plan'));
-    assert.ok(!h.form.operations.includes('plans.execute'));
-    h.form.name = '更新检查';
-    h.form.expiresAt = '2099-01-01';
-    await h.create();
-    assert.equal(h.writes.length, 0);
-    h.updateScope.sourceIds = ['main'];
-    h.updateScope.maxDownloadBytes = 0;
-    h.updateScope.maxProbeBytes = 1024;
-    h.hooks.write = (_p: string, _m: string, b: any) => ({
-      token: 'new-private-token',
-      grant: { id: 'grant-update', name: b.name },
-    });
-    await h.create();
-    assert.equal(h.writes.length, 1);
-    assert.deepEqual(h.writes[0].b.updateScope.sourceIds, ['main']);
-    assert.equal(h.writes[0].b.updateScope.maxDownloadBytes, 0);
-  } finally {
-    h.close();
-  }
-});
