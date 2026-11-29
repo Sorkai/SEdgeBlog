@@ -21,7 +21,7 @@ MCP adapter 自身不鉴权，宿主包裹认证并在 context 放 Principal，�
 
 CLI 包提供 `Run(context.Context, []string, io.Reader, io.Writer, io.Writer) error`；args 首项为 `ai` 或 `mcp`，集成者在 main.go 委托。profile 通过明确配置文件指定 URL、instanceId 和 credentialFile。不得把本机文件路径发送给远端当服务器路径；禁止重定向带凭据和输出 token。STDIO 桥接只调用 HTTP，不打开 DB。
 
-在线更新的宿主协议、停机进度和主题运行时约束另见[在线更新实施契约](online-update-implementation-contract.md)，仍复用本操作目录及同一批准流程。
+在线更新的宿主协议、停机进度和主题运行时约束另见[在线更新实施契约](archive/online-update-implementation-contract.md)，仍复用本操作目录及同一批准流程。
 
 ## 身份契约
 

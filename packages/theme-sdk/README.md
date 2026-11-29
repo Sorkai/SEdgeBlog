@@ -41,7 +41,7 @@ const { page } = Astro.props as { page: ThemePageModel };
 
 正式页面先持久化访客令牌。留言提交前保存完整 operation 和原始字段，未知结果先查询回执，仅在明确不存在时发送同一 operation；喜欢使用原 operation 和 sequence 重试，避免把已成功的操作反转。浏览器存储不可用时禁止无法恢复的提交；已确认收到的留言不会再次发送。
 
-验证命令：`npm run check -w @sedge/theme-sdk`；组件协议测试为 `tests/theme-sdk.test.ts`，站点集成测试为 `tests/theme-site.test.ts` 和 `tests/render-site.test.ts`；模板 XSS 扫描为 `node tools/check-theme-xss.mjs`，回归为 `tests/theme-xss-lint.test.ts`。独立主题的创建、打包及构建配置见[主题开发指南](../../docs/theme-development.md)与[主题构建服务](../../docs/theme-builder.md)。
+验证命令：`npm run check -w @sedge/theme-sdk`；组件协议测试为 `tests/theme-sdk.test.ts`，站点集成测试为 `tests/theme-site.test.ts` 和 `tests/render-site.test.ts`；模板 XSS 扫描为 `node tools/check-theme-xss.mjs`，回归为 `tests/theme-xss-lint.test.ts`。独立主题的创建、打包及构建配置见[主题开发指南](../../docs/theme-development.md)与[主题构建服务](../../docs/archive/theme-builder.md)。
 
 ## 分享、热度与面包屑
 

@@ -1,5 +1,31 @@
 # Changelog
 
+## 2026-11-30
+
+### 核心运行时合并：6 镜像 → 2 镜像
+
+一次破坏性重构，按[核心运行时合并设计](docs/core-runtime-consolidation-design.md)执行，证据见[本轮记录](docs/evidence/core-runtime-consolidation-2026-11-30.md)。生产路线从「核心 + 控制器 + 五类一次性执行器」收敛为「`sedge-core` + 可选 `sedge-updater`」：`build`、`render`、`media`、`inspect`、`upload` 全部在 `core` 进程内执行。
+
+**删掉的东西**（不是关闭开关，是代码不存在了）：Node 兼容核心 `apps/server`（37 个根测试直接依赖它）、执行控制器 `cmd/sedge-runner` 与 `internal/runner`、上传执行器 `cmd/sedge-upload`、六个专用 Dockerfile 与 `compose.theme-runner.yaml`、ClamAV 扫描链（`assets` 的五个扫描文件、`releaseworker` 的扫描门禁、`asset_rescan_jobs`/`scan_policy_operations`/`go_executor_disposals`/`go_execution_state` 四张表、后台三个扫描组件与 `UpdateSources.vue`）、TUF 在线更新（`internal/updatefeed`、`internal/updateprotocol`、旧 `internal/updater`、`tools/update-release`、两个 GitHub 发行工作流、`integrations/ai` 的 `sedge-update` 技能）。
+
+**执行器改为进程内**（`internal/executor`）：每个任务 `exec.CommandContext` + `Setpgid`，超时按进程组 `SIGKILL`，避免只杀父进程留下孤儿；`argv` 数组直传不过 shell；stdout/stderr 有硬上限，输出头校验内容摘要；按类型分配并发（`build` 固定 1），单任务最长 10 分钟。`media` 走 `sedge-image` 子进程（libvips，CGO），`inspect` 走新写的纯 Go `internal/mediaprobe`（文件签名 + `ffprobe`），`build`/`render` 走 `node --import tsx tools/executor-entry.ts`。`internal/imageprocess.Inspect` 改为委托 `mediaprobe.Inspect`，只留一份探测实现。
+
+**数据库**：`LatestGoSchema = 1` 单步建表。`go_executor_tasks` 去掉 `executor_digest`、`epoch`、`fence`、`lease`（同进程内没有跨容器租约要防）；`asset_sources` 去掉 `scan_state`、`scan_version`。回执与任务终态语义保留，但**旧版本库不再支持原地升级**，跨版本只能按备份恢复。
+
+**更新器**（`cmd/sedge-updater` + `internal/updaterhost`）：Unix socket 上四个接口（`/v1/status`、`/v1/check`、`/v1/apply`、`/v1/runs/{id}`）。流程是 Registry v2 Bearer 换 token 查 `vX.Y.Z` → 调核心 `/internal/backup` 取 SQLite 一致性备份（共享凭据 `X-Sedge-Updater-Token`，常数时间比较）→ 原子改写 `compose/.env` 的 `SEDGE_CORE_IMAGE` 一行并留 `.env.bak` → `docker compose up -d core` → 90 秒内轮询 `/health` → 失败恢复旧 `.env` 与旧镜像。边车 64 MiB、0.25 vCPU，`core` 不 `depends_on` 它。信任边界从「客户端验签」变成「谁能推 CNB 仓库的稳定标签」。
+
+**资源档位**（`internal/resources`）：`compact`/`standard`/`balanced`/`throughput` 对应 2/4/8/16 GiB 宿主，`core.memory` 768/1024/1536/2048 MiB。`resources generate|compose|check|doctor` 四条命令；内存、swap、CPU 不足**只打印 `[WARN]` 并以 0 退出**，只有 YAML 非法、字段缺失、`goMemoryTarget >= core.memory`、目录不可写才返回非零。拒绝安装会让 2 GiB 机器永远起不来，而真实瓶颈通常是 swap 而不是硬上限。
+
+**安装与部署**：`tools/install/install.py` 只写文件（目录、`resources.yaml`、`targets.json`、`security-keyring.json`、`compose/docker-compose.yml`、`compose/.env`、`installation.json`），不构建、不启动、不格式化磁盘，也不再创建 1 GiB 的 `upload.ext4`；建号走 `core setup`。`manage.py`、systemd 单元与 `--enable-service` 全部取消，容器靠 `restart: unless-stopped` 自恢复。顺带修掉两处属主缺陷：以 root 运行时目录与 `.env` 没交给 `1000:1000`，容器写不了 `data/`、边车改不了 `.env`——非 root 跑测试看不到，`verify-hosted.sh` 现在直接把 `.env` 属主当失败项。
+
+**界面与契约**：`Updates.vue` 重写为「检查更新 / 更新到 vX.Y.Z / 运行记录」三块；`AssetLibrary`、`AssetUploader`、`Settings`、`Themes`、`AgentAccess` 去掉扫描与来源管理；`packages/contracts` 的 `updates.ts` 重写，`assets`/`execution`/`agent-operations` 删除扫描与更新范围模型；`tools/export-go-contracts.ts` 增加 `v1.2.3` 样本以覆盖新标签校验。`packages/contracts/src/urls.ts` 拒绝 `xn--` 裸标签，与 Go 侧对齐。
+
+**依赖**：`go mod tidy` 清掉 `sigstore 1.11.4` 与 `go-tuf/v2`（各连带一批间接依赖）；根 `package.json` 删除 13 个依赖与 `dev`/`worker`/`setup`/`backup`/`restore`/`import:halo`/`test:migration:*` 脚本，`verify:go` 收敛为 `check:go && test:go`。
+
+**文档**：`docs/README.md`、[Go 容器运行](docs/go-container-deployment.md)、[容器镜像](docs/container-images.md)、[资源配置](docs/go-resource-configuration.md)、[媒体管理](docs/media-management.md)、[日常运维](docs/operations.md)、[发布准备](docs/release-readiness.md)、[开发交接](docs/codex-handoff.md)、[安装与首次启动](docs/browser-installation.md) 全部重写；11 份过期设计移入 `docs/archive/`，`AGENTS.md`、`README.md`、`CONTRIBUTING.md`、`findings.md`、`task_plan.md` 同步。
+
+**门禁结果**：`go vet ./...` 与 `go test -race ./...` 通过，`tsc --noEmit` 零错误，ESLint 仅剩一个既有 warning，根测试 136 项、后台测试 87 项、两个前端构建、分包预算、`check:repository`（835 个路径、105 份当前文档）、`check:private`、`check:ai`（9 个技能 / 61 项操作）、`check:format`、`check:dependency-licenses`、`tools/install/test_install.py` 全绿。未覆盖：真实宿主安装到发布、24h soak、备份恢复与更新回滚演练需目标机授权。
+
 ## 2026-11-29
 
 ### P2 七项：安全修复、两个大版本与 TypeScript 7 并存

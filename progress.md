@@ -1,5 +1,40 @@
 # SEdgeBlog 执行进度
 
+## 核心运行时合并（2026-11-30）
+
+按[核心运行时合并设计](docs/core-runtime-consolidation-design.md)一次做完，三个阶段按依赖顺序推进，中间不停机。证据与未覆盖边界见[本轮记录](docs/evidence/core-runtime-consolidation-2026-11-30.md)。
+
+**阶段 1 删冗余。** 先删再改，避免边删边修。`apps/server`（Node 兼容核心）、根 `Dockerfile`、`compose.yaml`、六个专用 Dockerfile、`cmd/sedge-runner`、`cmd/sedge-upload`、`internal/runner`、`internal/migrationtest`、`internal/updatefeed`、`internal/updateprotocol`、旧 `internal/updater`、`tools/update-release`、两个 GitHub 发行工作流、37 个依赖 `apps/server` 的根测试一次清空。删完立刻 `go build`，逐个把编译错误收敛到调用点——扫描相关的最多，`assets`、`releaseworker`、`publishing`、`httpapi` 各有一串。
+
+**阶段 2 合运行时。** 新写 `internal/executor/process.go`（`RunProcess`：进程组、`argv`、有界输出、摘要校验）与 `runners.go`（`runNode`/`runMedia`/`runInspect`），`manager.go` 改成 kinds 表（`build` 1 并发 / 10 分钟 / 96 MiB，`render` 与 `theme-inspect` 2 分钟，`media` 2 分钟 / 80 MiB，`inspect` 30 秒 / 并发 2）。新写 `internal/mediaprobe` 做纯 Go 文件签名 + `ffprobe`，`imageprocess.Inspect` 改为委托它。`uploadtask.Bridge` 由具体类型变接口（凭据、检查点、HTTP 客户端），`uploads.Service` 自己拿 `storage.HTTPClient`。
+
+数据库按新形态重写：`LatestGoSchema = 1`，`go_executor_tasks` 去掉 digest/epoch/fence/lease，`asset_sources` 去掉 scan 字段，四张扫描表删除。契约包同步重写 `updates.ts`，`assets`/`execution`/`agent-operations` 删掉扫描与更新范围模型。
+
+**阶段 3 极简更新器。** `internal/updater` 只放协议类型与客户端，`internal/updaterhost` 放 Registry v2、`.env` 原子改写、compose 滚动、备份与健康检查回滚，`cmd/sedge-updater` 是 20 行入口。核心侧新增 `update_routes.go`（四个接口，边车缺失返回 `managed:false`）与 `internal_backup.go`（共享凭据常数时间比较）。
+
+**编排与安装。** `Dockerfile.core` 三段（admin 构建 + `runtime-digest.txt` 生成 → `sedge`/`sedge-image` 编译 → libvips/ffmpeg 运行层），`Dockerfile.updater` 静态二进制 + docker CLI。`compose.go.yml`、`deploy/go/*`、`.cnb.yml`（删五条 `image-*`、加 `image-updater`）、`tools/deploy/*`、`tools/install/install.py` 与 5 项安装测试全部重写。
+
+**收尾时补的三处真缺陷**：
+
+| 缺陷 | 后果 | 修法 |
+| --- | --- | --- |
+| 安装脚本以 root 运行只 `chown` 文件、不 `chown` 目录 | 容器（非 root）写不了 `data/` | `apply()` 里对每个目录 `own()` |
+| `.env` 建成 `root:root 0600` | 边车改不了 `SEDGE_CORE_IMAGE`，在线更新必失败 | 安装器与 `prepare-hosted.sh` 都改成 `1000:1000`；`verify-hosted.sh` 把属主当失败项 |
+| `sigstore` 与 `go-tuf` 已无引用却仍在 `go.mod` | 多余供应链面与构建体积 | `go mod tidy`，顺带删掉 `//go:build docker` 的过期媒体测试 |
+
+**门禁结果**（本机）：`go vet ./...`、`go test -race ./...`、`tsc --noEmit`（0 错误）、ESLint（1 个既有 warning）、根测试 136 项、后台测试 87 项、`build -w @sedge/admin`、`build -w @sedge/site`、分包预算、`check:repository`（835 路径 / 105 份当前文档）、`check:private`、`check:ai`（9 技能 / 61 操作）、`check:format`、`check:dependency-licenses`、`tools/install/test_install.py` 全绿。
+
+**过程中真正花时间的失败**（都记下来免得重踩）：
+
+- 删扫描后 `assets.ResetAfterRestore` 仍引用 `asset_rescan_jobs`，只有 `TestCLILocalSetupBackupExportAndIsolatedRestore` 会走到；
+- `TestNodeGolden/url-29`（`https://xn--/`）Node 判 true、Go 判 false，先在 `urls.ts` 加拒绝规则会连带 `go-bindings.lock.json` 摘要不匹配，得用真实 `toString()` 摘要更新；
+- `export-go-contracts.ts` 对新标签校验报 “No valid generated sample for string”，补 `'v1.2.3'` 样本；
+- 分包预算因契约包合并超限，`*updates*` 改 `src-*` 并调到 130000/36000；
+- `check:ai` 报 “Unknown operation: sedge-update”，删技能后必须 `--write-digests` 重算；
+- `resources` 命令重构后 `check --profile` 本应被拒绝，补 `flags.Visit` 校验才让测试通过。
+
+**未做**：真实宿主从安装到发布、24h soak、备份恢复、更新回滚演练。这四项要目标机与授权，按[发布准备](docs/release-readiness.md)排。
+
 ## P2 七项（2026-11-29）
 
 方案见[工具链升级方案](docs/toolchain-upgrade-plan.md) P2 段与批次 F–I。四项、四个提交，全部 523 项单测与 e2e 通过。
@@ -433,11 +468,12 @@ TypeScript 7 的关键事实：7.0 不提供编程 API，`vue-tsc` / `typescript
 
 | 能力                  | 实现提交             | 证据                                                                                                                                                                  |
 | --------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 系统与主题在线更新    | `4147f05`            | [集成验收](docs/evidence/online-update-2026-09-08.md)、[宿主](docs/evidence/online-update-host-2026-09-08.md)、[来源](docs/evidence/online-update-feed-2026-09-08.md) |
+| 核心运行时合并        | 见本轮推送           | [本轮记录](docs/evidence/core-runtime-consolidation-2026-11-30.md)                                                                                                    |
 | 受限 AI 操作与 skills | `91f9deb`            | [AI 验收](docs/evidence/ai-operations-2026-09-07.md)                                                                                                                  |
-| 浏览器安装维护        | `4c06a3a`            | [安装验收](docs/evidence/browser-installation-2026-09-07.md)                                                                                                          |
-| Go 迁移与执行器       | `354a7ba`、`131f7ba` | [迁移验收](docs/evidence/go-migration-development-2026-09-07.md)、[资源实测](docs/evidence/go-resource-matrix-2026-09-07.md)                                          |
+| 安装与首次启动        | 见本轮推送           | [本轮记录](docs/evidence/core-runtime-consolidation-2026-11-30.md)；旧浏览器安装流程已归档                                                                              |
 
-上表引用已有证据，本轮没有重跑业务测试。在线更新一轮本机基础 430 项无跳过，CI 为 429 通过与 1 项媒体工具环境跳过；两者不混为同一结果。实际外部环境与生产切换条件见[发布准备](docs/release-readiness.md)。
+`4147f05` 的系统与主题在线更新（TUF、sigstore、五类镜像、来源管理）已于 2026-11-30 删除，证据只作历史记录：[集成验收](docs/evidence/online-update-2026-09-08.md)、[宿主](docs/evidence/online-update-host-2026-09-08.md)、[来源](docs/evidence/online-update-feed-2026-09-08.md)。Go 迁移与执行器一节中的控制器、`sedge-runner`、`sedge-upload` 同理，见[迁移验收](docs/evidence/go-migration-development-2026-09-07.md)、[资源实测](docs/evidence/go-resource-matrix-2026-09-07.md)。
+
+除“核心运行时合并”与“安装与首次启动”两行外，上表引用的是当时留下的证据，不随本轮重构重跑；那两行的门禁结果见本文开头一节。实际外部环境与生产切换条件见[发布准备](docs/release-readiness.md)。
 
 完整过程、当时失败与最终修复记录见[截至本轮前的进度](docs/archive/progress-2026-09-08.md)；继续工作前核对[开发交接](docs/codex-handoff.md)中的环境归属和实时状态。

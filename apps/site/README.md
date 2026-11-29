@@ -20,7 +20,7 @@ SEDGE_THEME_DIR=/absolute/path/verified-theme \
 npm run build -w @sedge/site
 ```
 
-该命令适用于受信任主题的本地开发。正式发布和私有整站预览通过核心与[独立主题 runner](../../docs/theme-builder.md)执行，冻结主题及运行环境，并由发布器组装随站素材、响应头和容量报告；不要把直接 Astro 构建目录当成已经完成发布预检的产物。主题作者使用[主题 CLI](../../docs/theme-development.md)开发、检查和打包。
+该命令适用于受信任主题的本地开发。正式发布和私有整站预览通过核心与[独立主题 runner](../../docs/archive/theme-builder.md)执行，冻结主题及运行环境，并由发布器组装随站素材、响应头和容量报告；不要把直接 Astro 构建目录当成已经完成发布预检的产物。主题作者使用[主题 CLI](../../docs/theme-development.md)开发、检查和打包。
 
 构建先运行 Astro，再由 Pagefind 索引同一输出目录。`npm run dev -w @sedge/site` 用于页面开发；验证搜索时使用构建后的预览。KaTeX 样式及字体随产物本地交付，版本与共享渲染器保持一致。
 

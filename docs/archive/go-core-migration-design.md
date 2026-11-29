@@ -4,6 +4,8 @@
 
 本文保留迁移架构与验收约束。Go 实现位于 `apps/core-go/`，配置与容器入口见[Go 资源配置](go-resource-configuration.md)和[Go 容器运行](go-container-deployment.md)；Node/Hono 保留为兼容与差分基线。下文中的性能预算仍需对应环境测量，不能据源码和本机容器结果宣布全部档位通过。技术验收与工作拆分见[迁移实施与验收](go-core-migration-validation.md)，目标实例接管继续以[发布准备](release-readiness.md)及明确授权为准。
 
+> 2026-11-30 提案：[核心运行时合并设计](core-runtime-consolidation-design.md) 计划把 `media` 收为 core 容器内的子进程、把 `inspect`/`upload` 收进 core 进程，并彻底删除 `scan`；`build`、`render` 和控制器不变。该提案待确认、尚未实施，确认前本文仍是现行架构。
+
 ## 1. 架构决定
 
 1. Go 接管业务 API、SQLite 事务、认证授权、任务调度、存储、发布状态与恢复；Vue 管理端、Astro 静态前台、三套主题和主题 SDK 保留。

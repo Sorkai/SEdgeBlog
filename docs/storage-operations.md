@@ -43,7 +43,7 @@ secrets:
     file: .local/keys/security-keyring.json
 ```
 
-当前 [Compose](../compose.yaml) 使用独立 `storage_credentials` 卷挂载 `/storage-secrets`，并把文件设置为 `/storage-secrets/credentials.json`。该目录由核心的 `node` 用户写入；秘密文件以 0600 权限原子替换并刷盘。不要把该卷合并进 `/data` 或素材目录。非 Compose 默认文件位于数据库目录的上级 `keys/storage-secrets.json`，同样不能位于数据或素材备份范围内。
+当前 [Compose](../compose.go.yml) 使用独立 `storage_credentials` 卷挂载 `/storage-secrets`，并把文件设置为 `/storage-secrets/credentials.json`。该目录由核心的 `node` 用户写入；秘密文件以 0600 权限原子替换并刷盘。不要把该卷合并进 `/data` 或素材目录。非 Compose 默认文件位于数据库目录的上级 `keys/storage-secrets.json`，同样不能位于数据或素材备份范围内。
 
 并发凭据更新通过短期锁文件保护；进程异常退出后若遗留 `.lock`，先确认没有存活写入进程，再由运维移除该文件。不要删除凭据正文或 keyring 来解决锁冲突。凭据轮换会生成新引用；云端废止旧密钥前，应先核对仍绑定旧修订的任务。
 

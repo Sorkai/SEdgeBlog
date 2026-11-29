@@ -4,37 +4,37 @@
 
 ## 运行入口
 
-新服务器按[浏览器安装与维护](docs/browser-installation.md)准备运行环境，在 `/setup/` 创建管理员，之后从 `/admin/` 写作。独立 `/maintenance/` 可在静态前台未发布、后台文件缺失或业务进程故障时继续使用。
+新服务器按[安装与首次启动](docs/browser-installation.md)准备运行环境：`tools/install/install.py` 写好目录与配置，`core setup` 建号，之后从 `/admin/` 写作。想逐步手工部署、或改由 1Panel 接管编排，看 [Go 容器运行](docs/go-container-deployment.md)。
 
-手工配置 Go 核心与执行控制器见 [Go 容器运行](docs/go-container-deployment.md)，服务器预算选择见 [Go 资源配置](docs/go-resource-configuration.md)。核心处理 API 与持久任务，Node/Astro 仅在构建或服务端正文渲染时按需启动；新图片使用 Go/libvips，普通资源上传使用 Go。
+整套系统只有两个镜像：`sedge-core`（Go 核心、后台静态产物、Astro 渲染、`sedge-image`、Node 24）和可选的 `sedge-updater`（在线更新边车）。构建、预览、图片处理、附件探测与上传都在核心进程内完成，没有一次性执行器容器，也没有控制器。部署见 [Go 容器运行](docs/go-container-deployment.md)，档位见 [Go 资源配置](docs/go-resource-configuration.md)。
 
-系统与主题版本更新见[系统与主题更新](docs/online-update-guide.md)，包括首次启用宿主更新器、下载来源、安装进度和失败恢复。
+在线更新只认 CNB 仓库中的 `vX.Y.Z` 稳定标签；停掉边车不影响写作、预览、构建与发布。取舍与流程见[核心运行时合并设计](docs/core-runtime-consolidation-design.md)。
 
-已有 Node 实例的数据接管和回退按 [迁移实施与验收](docs/go-core-migration-validation.md) 准备隔离副本，再执行实例切换。
+## 本地运行
 
-## Node 兼容环境本地运行
-
-需要 Node.js 24.16+（24 LTS）、npm 与本机持久磁盘。以下步骤用于新环境；已有数据沿用原配置，不要重复初始化。
-
-配置样例中的 OSS 桶和媒体域名是占位值，请按自己的存储配置填写；认证密钥环与多因素设置见[账号安全](docs/security-operations.md)。
+需要 Node.js 24.16+（24 LTS）、Go 1.27、npm、libvips 与本机持久磁盘。图片处理需要 `sedge-image`；没有 libvips 时其余功能仍可用，只是图片能力关闭。
 
 ```sh
 npm ci
 mkdir -p .local
 chmod 700 .local
-cp .env.example .env
-chmod 600 .env
-# 用密码管理器生成至少 14 位密码，保存到 .local/admin-password。
-# 文件创建后限制读取权限。
-chmod 600 .local/admin-password
-SEDGE_ENV_FILE=.env npm run setup -- --username admin --password-file .local/admin-password
+
+# 1) 建库与所有者（核心必须处于停止状态）
+cd apps/core-go
+go build -o ../../.local/bin/sedge ./cmd/sedge
+go build -o ../../.local/bin/sedge-image ./cmd/sedge-image
+cd ../..
+SEDGE_ADMIN_PASSWORD='至少十四个字符' .local/bin/sedge setup \
+  --db .local/data/blog.sqlite --username admin
+
+# 2) 后端与前台
+SEDGE_CODE_ROOT=. SEDGE_IMAGE_BIN=.local/bin/sedge-image \
+  .local/bin/sedge serve --db .local/data/blog.sqlite --listen 127.0.0.1:3000
 npm run build -w @sedge/admin
-SEDGE_ENV_FILE=.env npm run dev
+npm run dev:admin        # 可选：Vite 管理端热更新，代理到 3000
 ```
 
-打开 `http://localhost:3000/admin/` 写作。开发后台可另运行 `npm run dev:admin`。默认空数据库，不生成演示文章或历史评论。
-
-环境文件通过 `SEDGE_ENV_FILE=/path/to/file` 显式加载，或由容器注入环境。生产使用 HTTPS，设置精确允许来源，长期密钥只进入核心进程。首次发布前配置本机的主题构建服务；整站预览还需要独立的预览来源，见[构建服务配置](docs/theme-builder.md)。
+打开 `http://localhost:3000/admin/` 写作。默认空数据库，不生成演示文章或历史评论。生产使用 HTTPS，设置精确允许来源，长期密钥只进入核心进程。主题运行时摘要由核心首次启动时调用 Node 计算（容器内读取镜像内置的 `tools/runtime-digest.txt`）。
 
 ## 写作与发布
 

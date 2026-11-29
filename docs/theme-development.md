@@ -30,7 +30,7 @@ npm run dev
 
 起步包包含 `.sedge-toolchain/` 中的宿主、SDK 和工具源码，以及明确版本的开发依赖清单。第一次 `npm install` 生成该独立项目的锁文件，之后使用 `npm ci` 恢复依赖。需要 Node.js 24.16 或更高的 24.x 版本。
 
-本地 `dev`、`check` 和 `pack` 会执行你编写的主题代码，适用于你信任的源码。上传到后台的主题由专用隔离 runner 构建，见[构建服务部署](theme-builder.md)。
+本地 `dev`、`check` 和 `pack` 会执行你编写的主题代码，适用于你信任的源码。上传到后台的主题由专用隔离 runner 构建，见[构建服务部署](archive/theme-builder.md)。
 
 ## 修改页面
 

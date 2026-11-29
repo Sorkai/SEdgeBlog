@@ -1,70 +1,64 @@
 # 发布准备
 
-本文用于站长将当前代码部署为博客。先在隔离环境形成可恢复的候选版本，再安排生产内容导入和域名切换。最新代码交付和本地环境记录见[开发交接](codex-handoff.md)；此前本地验证不代表目标服务器已经验收。
+本文用于站长把当前代码部署成博客。现在只有一条生产路线：两个镜像（`sedge-core`、`sedge-updater`）加一份 1Panel Compose 编排。Node 兼容核心、一次性执行器与 TUF 在线更新已删除，历史说明见[归档](../docs/archive/)。
 
-新服务器优先按[浏览器安装与维护](browser-installation.md)建立独立实例。Go 核心候选采用[Go 容器运行](go-container-deployment.md)与[资源配置](go-resource-configuration.md)中的构建和启动命令，并执行 `npm run verify:go`、`npm run test:go:native` 及[接管回退演练](../tools/migration/takeover-rehearsal.md)。下文 Node/Dockerfile/主题 runner 命令用于兼容 Node 路线，两套核心不能同时写入同一数据库。目标 Go 主机仍需按[迁移验收](go-core-migration-validation.md)完成对应配置的整机压力、持续负载、镜像/扫描资源与外部服务验证。
+当前代码状态与门禁结果见[开发交接](codex-handoff.md)和[本轮证据](evidence/core-runtime-consolidation-2026-11-30.md)。
 
 ## 1. 固定候选版本
 
 在干净 checkout 中记录 Git 提交，使用 Node.js 24.16+（小于 25）和锁文件安装：
 
 ```sh
+git rev-parse HEAD
 npm ci
 npm run verify
-git diff --check
-docker build -t sedgeblog:local .
-node tools/docker-smoke.mjs
-docker build -f Dockerfile.theme-builder -t sedgeblog-theme-builder:local .
+npm run verify:go
+npm run test:go:native
 ```
 
-核心 smoke 使用独立临时数据；它覆盖核心镜像中的本地构建，不替代隔离 runner 验收。按[主题构建服务](theme-builder.md)固定并实际检查 builder image ID，保存对应 `runtimeDigest`、镜像归档与描述文件。候选代码、核心镜像和 builder 源码应一致。后续部署使用记录的版本，避免跟随浮动源码。
+`npm run verify` 是 CNB `validate` 流水线的本地复现；`verify:go` 是 `go vet` + `go test -race`。原生媒体测试在没有 libvips 的机器上会跳过，不算通过——需要真实验收时在 Linux 主机或容器内跑。
 
-源码交付包含应用、主题源码、锁文件和许可；核心容器包含管理端及运行代码；对外发布目录只包含冻结公共内容和依赖资源。这三种交付不能互相替代，不把仓库根、后台 dist 或完整备份上传到静态平台。
+## 2. 构建与检查镜像
 
-## 2. 准备部署配置
+```sh
+docker build -f Dockerfile.core -t sedge-core:local .
+docker build -f Dockerfile.updater -t sedge-updater:local .
+docker run --rm sedge-core:local version
+docker run --rm sedge-core:local resources generate --profile compact
+docker run --rm sedge-updater:local version
+```
 
-Go 实例按[浏览器安装](browser-installation.md)或[手工 Go 部署](go-container-deployment.md)准备权限、持久目录、秘密挂载、控制器与 HTTPS；Node 兼容实例按[Node 运维](operations.md)及[主题构建服务](theme-builder.md)配置。预览来源与管理来源分离。首次验收将发布目标设为空数组 `[]`。
+单核容器冒烟（真实镜像、只读根、非 root、无 Docker CLI/socket、`/health`、`sedge-image`、Node 入口）：
 
-| 需要确认的项目 | 完成条件                                                                                                    |
-| -------------- | ----------------------------------------------------------------------------------------------------------- |
-| 主机和持久磁盘 | 确认操作系统、CPU 架构、磁盘空间、部署目录；核心和 runner 权限正确，核心不挂载 Docker socket                |
-| 管理与预览域名 | 管理/API 来源精确配置；`SEDGE_AUTH_ORIGINS`、`SEDGE_AUTH_RP_ID` 和允许来源匹配；预览使用独立域名与 TLS      |
-| 认证及存储密钥 | 独立密钥环可读取并另行备份；存储凭据文件位于数据目录外；使用所需范围的云凭据                                |
-| 素材处理       | FFprobe 可用；按数据库扫描策略决定是否准备 ClamAV 与有效病毒库，新安装默认关闭扫描，已有实例保留原策略；计划启用的附件类型在实际交付域验证 MIME、下载头与 `nosniff`               |
-| 发布目标       | 核对[目标 JSON](deployment.md)、账号/项目身份、环境及读者可访问域名；云测试配置不直接连接迁移后的真实内容库 |
-| 恢复与告警     | [独立私有备份](operations-configuration.md)可写、可恢复，保留策略和告警符合实际磁盘与恢复需求               |
+```sh
+python3 tests/go-production-stack.py --i-understand-this-is-synthetic
+```
 
-全站备份不包含认证密钥环、云凭据及 builder 镜像 tar；这些材料需要独立保存。没有配置某项外部服务时，先保持相关功能停用。
+它只覆盖容器边界；浏览器旅程、预览、发布与恢复由 Go 测试与本机验收覆盖，不能互相替代。
 
-## 3. 在候选环境验收
+## 3. 部署
 
-1. 用空库初始化或将完整备份恢复到新目录。恢复候选保持空目标和 `SEDGE_DISABLE_WORKER=1`，依照[账号安全](security-operations.md)完成离线恢复确认；不要对已有主库覆盖恢复。
-2. 核对账号登录、权限、正文数量、选定修订、私有文章状态和媒体来源。写作、图片插入、保存、重新登录读取和冲突恢复使用专用测试内容。
-3. 生成主题预览和本地发布，检查 Paper/Column/Dream 中实际采用的主题、手机阅读、历史 URL、公式、搜索、媒体与必要导航。关闭核心后从冷客户端读取静态站，核对正文和必要素材。
-4. 重新启动服务，检查已确认写入和持久任务。创建完整备份，使用保留的运行时在另一目录恢复与重建，核对文件摘要及核心数据。
-5. 在单独的合成数据环境中验证实际将启用的云存储、发布目标、设备认证与邮件/AI 服务；记录失败后的恢复路径。云端操作需符合当前授权，不向现站主动发送测试评论或点赞。
+按[Go 容器运行](go-container-deployment.md)建目录、生成配置、建号、启动；或用一条命令：
 
-## 4. 上线前尚需闭合的事项
+```sh
+sudo bash tools/deploy/prepare-hosted.sh --tag v0.1.0 --origin https://admin.example.com
+```
 
-截至 2026-11-23 已记录的交接，下列条件未闭合；部署时应逐项取得新证据，不把此表当作已经执行的结果。
+首次验收把 `config/targets.json` 设为 `[]`，确认没有发布目标也能正常写作、预览和本地构建。
 
-| 条件                    | 当前记录与下一步                                                                                                     |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| 腾讯云生产核心及域名    | 服务器入口、部署路径、正式管理/API/前台域名及双平台流量安排待确定；在目标服务器验证 Unix socket、权限和 TLS          |
-| 最终内容迁移            | 34 份导出中 4 份仍私有待核对；旧评论没有可用导出。按[迁移步骤](migration.md)处理差量及路由清单，合成样例不作历史数据 |
-| 历史媒体                | 迁移记录中 72 个原来源失败链接待处理；先用 `npm run media:recheck` 重测（9 月结论不能当现状），未经确认不批量改写媒体域名 |
-| 云素材交付              | COS/AWS 专用配置尚缺实云验收；OSS 源站已有测试，但最近探针公共域 HEAD 404，附件响应头需实际核对                      |
-| 备份、SMTP、AI、Passkey | 独立私有备份桶、生产邮件/AI 配置和实体设备认证仍需对应环境验证；只在使用相关能力时启用                               |
-| 历史部署撤回            | Cloudflare 历史地址仍需逐文件核对；EdgeOne 历史清理需控制台处理。当前首页替换不代表所有旧地址失效                    |
-| Go 目标机器验收 | 对应资源档整机压力与 24 小时持续负载、原生目标架构及实际外部服务按[Go 验收要求](go-core-migration-validation.md)完成；容器限额和模拟架构结果不替代目标机器 |
-| 外部 AI 客户端 | 实际 Codex 写作送审已有本地证据；Claude Code 客户端仍待可用登录环境，按将使用的客户端验收 OAuth/PAT、批准与撤销流程 |
-| 在线更新发行源          | 配置独立维护者信任根、GitHub Release/GHCR 凭据与签名目录，完成实际私有/公开下载、境内网络、目标架构升级/恢复、systemd 自升级及剩余故障矩阵验收；本机 fixture 根和测试版本不能用于正式站点。操作见[更新指南](online-update-guide.md)与[发行工具](../tools/update-release/README.md) |
-| 搜索推送真实请求        | 三条通道只有单测与主机白名单校验，没有对真实接口发过请求；放置 `/credentials/search` 后各跑一次，记录状态码与条数。后台「搜索推送」页只通过构建与类型检查，未做浏览器实拍 |
-| 历史计数写入            | `legacy_stats` 与 `sedge content import-stats` 已就绪，但未写入真实数字；需先完成内容导入、取得内容 UUID，再按[迁移步骤](migration.md)预演后执行 |
-| 最终变更授权            | 生产内容导入、正式域名切换、旧站下线需明确授权；公开仓库、整体软件许可或正式发布标签也不由本清单自动决定             |
+## 4. 上线门槛
 
-## 5. 切换与回退
+| 门禁 | 要求 | 当前状态 |
+| --- | --- | --- |
+| 仓库与隐私 | `npm run check:repository && npm run check:private && npm run check:history` | 本地通过 |
+| 前端与共享包 | `npm run verify`（类型、lint、主题 XSS、单测、两个前端构建、分包预算、许可） | 本地通过 |
+| Go | `npm run verify:go` | 本地通过 |
+| 原生媒体 | `npm run test:go:native`（需要 libvips） | Linux/CI 上执行 |
+| 容器边界 | `tests/go-production-stack.py` | 需要本机 Docker |
+| 真实浏览器 | `npx playwright test`（三个引擎） | 需要已安装 Playwright 浏览器 |
+| 目标主机 | 2/4/8/16 GiB 实机、24 小时持续负载、反向代理与备份恢复 | 尚未在本轮完成，需在目标机执行 |
+| 在线更新 | 从 `v0.1.0` 升到 `v0.1.1`、坏镜像回滚、边车 RSS < 20 MiB | 需要私有仓库中的两个稳定标签；本轮只做单元与编排验证 |
 
-获得明确授权后，按[迁移步骤](migration.md)停止旧站写入、生成最终导出、核对差量并建立恢复点，再导入正式核心、生成候选公开包和逐目标发布。平台成功状态与实际浏览器读到的内容分别核对，最后执行已批准的域名/流量切换。
+## 5. 域名切换与旧站
 
-在约定观察期保留旧站和可恢复副本。故障时先停止新写入并核对两侧差量，再按事先确定的入口回退；不要直接用旧数据库覆盖切换后已确认的数据。发布超时先核对已有部署，禁止盲目重复上传。撤回与历史副本处理遵循[静态发布与恢复](deployment.md)。
+生产域名切换、生产内容导入与旧站下线仍需站长明确授权。本仓库本轮只完成代码与本地/CI 验收，没有执行任何生产操作。

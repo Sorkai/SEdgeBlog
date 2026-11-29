@@ -7,7 +7,7 @@
 - 原 Node 基线导出 109 张表、157 个去重 endpoint，并核对实际 Hono 注册来源。后续新增接口单独维护，不改变历史编码语义。
 - `tools/migration/run-http-differential.py` 启动两个真实监听核心；36 个请求场景逐项比较状态、响应和选定响应头。覆盖密码登录、会话、写作正常化、幂等重放/冲突、修订、模板及主要管理列表。双方都先执行 Node 的 analytics 初始化维护，避免测试装配差异。
 - Go 有序 JSON、scrypt、AES-GCM、URL、契约正常化、provider 签名/摘要、容量指纹使用 Node 固定向量；共享 schema 图目前导出 80 项。新增规则未知时生成或校验失败。
-- [接管与回退演练](../../tools/migration/takeover-rehearsal.md)使用原 Node 建库、Go 接管新增文章/修订/评论、Go 完整备份恢复，再回原 Node 继续写作。旧记录逐字段一致，新记录保留；素材和三个主题文件摘要、会话撤销、安全锁及执行世代轮换通过。
+- 接管与回退演练（`tools/migration/takeover-rehearsal.md`，已随 Node 兼容核心一起删除）使用原 Node 建库、Go 接管新增文章/修订/评论、Go 完整备份恢复，再回原 Node 继续写作。旧记录逐字段一致，新记录保留；素材和三个主题文件摘要、会话撤销、安全锁及执行世代轮换通过。
 
 ## 浏览器与生成站点
 

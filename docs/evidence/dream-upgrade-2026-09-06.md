@@ -36,7 +36,7 @@
 
 ## Docker 隔离构建与恢复
 
-最终固定镜像 `sedgeblog-theme-builder:dream-20260906-final`，运行时摘要 `661cb2dda1f4c0721bb44a81d85c74ef5ef5a0b10598b1b97651ea0d6444f355`，Linux/arm64，Node 24.20.0。已通过实际镜像检查并保存至 `.local/theme-runtimes/<runtimeDigest>/`，旧环境保留。镜像构建/保留命令见[构建服务](../theme-builder.md)。
+最终固定镜像 `sedgeblog-theme-builder:dream-20260906-final`，运行时摘要 `661cb2dda1f4c0721bb44a81d85c74ef5ef5a0b10598b1b97651ea0d6444f355`，Linux/arm64，Node 24.20.0。已通过实际镜像检查并保存至 `.local/theme-runtimes/<runtimeDigest>/`，旧环境保留。镜像构建/保留命令见[构建服务](../archive/theme-builder.md)。
 
 合成隔离数据库实际执行旧版安装、配置复制、新版私有预览、带修订授权的本地发布、完整备份、恢复锁定及恢复后重建。最终回执 `.local/dream-upgrade/build-j5VAR3/proof.json`：
 

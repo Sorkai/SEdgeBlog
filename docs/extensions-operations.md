@@ -99,11 +99,11 @@ npx tsx --test tests/extensions-core.test.ts tests/extensions-network.test.ts
 | 接入位置                                                                                           | 需要维护的内容                                                                                                              |
 | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | [公共契约](../packages/contracts/src/extensions.ts)                                                | `PluginIdSchema`、配置、任务与公开快照类型；新 ID 必须在代码级注册                                                          |
-| [注册表与生命周期](../apps/server/src/extensions.ts)                                               | `pluginRegistry`、启停、版本和配置修订、公开能力及 `freezeExtensions`                                                       |
-| [数据库](../apps/server/src/db.ts)                                                                 | 显式表结构与迁移；`ensureExtensions` 目前仅做已知注册版本的 schema 验证、历史保留与版本提升，新业务结构需编写对应迁移和回归 |
-| [任务执行](../apps/server/src/extension-jobs.ts)                                                   | 幂等键、租约、限次、结果持久化和副作用不明时的处理；新增任务需明确写入分支                                                  |
-| [网络边界](../apps/server/src/extension-network.ts)                                                | 继续使用公网定址请求，不能绕过地址、重定向和大小限制                                                                        |
-| [API 注册](../apps/server/src/extension-routes.ts)                                                 | 复用管理鉴权、CSRF 和统一错误；只读返回不得带出私有任务载荷                                                                 |
+| [注册表与生命周期](../apps/core-go/internal/extensions/service.go)                                               | `pluginRegistry`、启停、版本和配置修订、公开能力及 `freezeExtensions`                                                       |
+| [数据库](../apps/core-go/internal/database/migrations.go)                                                                 | 显式表结构与迁移；`ensureExtensions` 目前仅做已知注册版本的 schema 验证、历史保留与版本提升，新业务结构需编写对应迁移和回归 |
+| [任务执行](../apps/core-go/internal/extensions/jobs.go)                                                   | 幂等键、租约、限次、结果持久化和副作用不明时的处理；新增任务需明确写入分支                                                  |
+| [网络边界](../apps/core-go/internal/extensions/network.go)                                                | 继续使用公网定址请求，不能绕过地址、重定向和大小限制                                                                        |
+| [API 注册](../apps/core-go/internal/extensions/routes.go)                                                 | 复用管理鉴权、CSRF 和统一错误；只读返回不得带出私有任务载荷                                                                 |
 | [后台路由](../apps/admin/src/main.ts)、[扩展页面](../apps/admin/src/views/Plugins.vue)             | 注册业务入口、配置、任务详情和恢复操作；内容编辑复用现有修订流程                                                            |
 | [集合路由契约](../packages/contracts/src/index.ts)、[页面模型](../apps/site/src/lib/page-model.ts) | 公共路径冲突、集合分页和冻结聚合数据                                                                                        |
 | [主题 SDK](../packages/theme-sdk/src/index.ts)                                                     | `Collection`、`Aggregates`、`ContentExtras`、`Subscription`、`MusicPlayer` 等组件；主题声明并实现所用集合能力               |

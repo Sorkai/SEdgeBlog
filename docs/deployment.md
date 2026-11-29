@@ -45,7 +45,7 @@ EdgeOne 的预设测试域名要求临时访问凭据时，适配器通过 `Desc
 
 ## 发布、未知状态与回滚
 
-`buildRelease(bundle, outputDir)` 默认调用独立主题 runner，在固定 Docker 镜像中运行 Astro 与 Pagefind。一次性构建容器使用非 root、只读根、无网络、资源限额，不挂载核心数据或秘密；仅接收冻结的公开内容和主题 ZIP。主题包摘要、配置修订、配置 schema 版本与 runtimeDigest 随内容封存。构建日志由宿主 runner 私下保存，不进入网页。配置方法见 [主题构建器](theme-builder.md)。完成后保存不可变目录及旁置的 `.manifest.json`；清单覆盖所有公开文件的路径、大小和 SHA-256，上传前再次校验。同一内容包可幂等复用完成目录，目录改名后意外中断的构建会通过 `.manifest.pending.json` 校验恢复。公开 `release.json` 仅用于内容包身份核对，不包含完整数据库、草稿或密钥。
+`buildRelease(bundle, outputDir)` 在核心进程内按需启动 Node 子进程运行 Astro 与 Pagefind。子进程独立进程组、10 分钟超时、有界输出，只接收冻结的公开内容和主题 ZIP；核心不挂载 Docker socket。主题包摘要、配置修订、配置 schema 版本与 runtimeDigest 随内容封存，见[核心运行时合并设计](core-runtime-consolidation-design.md)。完成后保存不可变目录及旁置的 `.manifest.json`；清单覆盖所有公开文件的路径、大小和 SHA-256，上传前再次校验。同一内容包可幂等复用完成目录，目录改名后意外中断的构建会通过 `.manifest.pending.json` 校验恢复。公开 `release.json` 仅用于内容包身份核对，不包含完整数据库、草稿或密钥。
 
 `deployArtifact(target, artifactDir, releaseId)` 返回平台部署 ID 与待核对状态。SQLite 调度器必须在调用前提交 `uploading`，调用后持久保存 ID，并通过 `reconcileDeployment` 核对平台状态与公开 `release.json`。进程中断、超时或丢失回执必须阻塞同目标的后续上传。平台查询没有找到部署不表示从未部署，不能直接重试。
 

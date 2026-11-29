@@ -4,7 +4,7 @@
 
 管理会话使用 HttpOnly SameSite=Strict Cookie。GET `/api/admin/session` 返回 `{username,accountId,csrfToken}`，未登录 401。POST `/api/auth/login` `{username,password}` 同样返回会话；POST `/api/auth/logout` 注销。所有管理写操作发送 `X-CSRF-Token`。账号稳定标识用于隔离浏览器恢复副本和操作回执，删除并重建同名账号不会继承旧副本。
 
-Go 专有的[安装维护流程](installation-console-design.md)、[机器操作契约](ai-operations-implementation-contract.md)与[在线更新契约](online-update-implementation-contract.md)分别定义安装、HTTP/MCP/CLI 和宿主更新接口。机器入口使用受限 Bearer 身份，不能复用本节 Cookie；实际字段分别由 `installation.ts`、`agent-operations.ts` 和 `updates.ts` 导出。
+Go 专有的[安装维护流程](installation-console-design.md)、[机器操作契约](ai-operations-implementation-contract.md)与[在线更新契约](archive/online-update-implementation-contract.md)分别定义安装、HTTP/MCP/CLI 和宿主更新接口。机器入口使用受限 Bearer 身份，不能复用本节 Cookie；实际字段分别由 `installation.ts`、`agent-operations.ts` 和 `updates.ts` 导出。
 
 写作操作幂等、媒体分页与引用、定时发布、自动备份和账号管理的新增接口见[写作与维护契约](writing-operations-contract.md)，类型由 `packages/contracts/src/index.ts` 导出。
 
@@ -47,7 +47,7 @@ Go 专有的[安装维护流程](installation-console-design.md)、[机器操作
 
 省略 `selections` 时沿用已选公开修订；显式列表覆盖对应文章的选择，其他已选文章仍保留。预览不改变公开修订选择，不创建公开发布任务，也不自动带入更新的私有草稿。后续编辑未选草稿不会替换已冻结修订；通用设置、历史跳转、内容选择、主题选择/配置或构建环境改变时，旧预览标记 `stale=true`。内容撤回或快照留言隐藏后，相关预览不可再访问或发布。
 
-`access` 返回的一次性入口在一分钟内有效，须在该预览的独立来源打开。入口 `GET /__preview/enter?ticket=...` 以 303 跳转到站点根，并换取最长十五分钟、且不超过预览剩余寿命的 HttpOnly 会话；HTTPS 使用 `__Host-sedge_preview`。会话绑定预览主机，不能跨预览复用。预览服务只接受 GET/HEAD，响应禁止缓存；SDK 仅显示快照，不创建访客或发送互动请求。配置方式见[构建与预览服务](theme-builder.md)。
+`access` 返回的一次性入口在一分钟内有效，须在该预览的独立来源打开。入口 `GET /__preview/enter?ticket=...` 以 303 跳转到站点根，并换取最长十五分钟、且不超过预览剩余寿命的 HttpOnly 会话；HTTPS 使用 `__Host-sedge_preview`。会话绑定预览主机，不能跨预览复用。预览服务只接受 GET/HEAD，响应禁止缓存；SDK 仅显示快照，不创建访客或发送互动请求。配置方式见[构建与预览服务](archive/theme-builder.md)。
 
 发布要求预览已就绪、未过期且 `stale=false`，同时再次核对冻结主题与配置。发布重用冻结内容和外观，生成新的发布身份；相同预览、相同目标重试返回同一个结果，更换目标返回 409。`targets` 省略时使用全部已配置目标，空数组只构建产物；重复或未配置目标返回 400。常见恢复入口为：`THEME_CONFIG_CONFLICT` / `THEME_SELECTION_CONFLICT` 重新读取并合并选择，`THEME_PREVIEW_STALE` / `THEME_PREVIEW_EXPIRED` 重新生成预览，`PREVIEW_UNCONFIGURED` 先配置预览来源。
 
@@ -67,9 +67,9 @@ POST `/api/public/subjects/:id/comments` 发送 `CommentInput`；首次201，重
 
 发布器边界：从数据库取冻结 `ContentBundle`；`buildRelease(bundle,outputDir)` → `{directory,manifest}`。`deployArtifact(target,artifactDir,releaseId)` → `{deploymentId,url}`；`reconcileDeployment(target,deploymentId,releaseId)` → `{state,url?}`。任何未知上传不得自动再发；由核心持久调度与每目标阻塞保证顺序。详情以发布器导出类型为准。
 
-构建任务使用冻结包对应的主题和运行环境，经独立 runner 生成并核对产物；没有可用构建服务时返回失败，不自动使用另一主题。内部产物 manifest 记录主题包及运行环境摘要，站点主题资源位于 `/_themes/<packageDigest>/`。v1 发布可复用已保存并校验通过的产物；当前发布器对缺失产物返回 `LEGACY_RUNTIME_REQUIRED`，精确重建需恢复原构建环境。配置和开发命令见[主题构建服务](theme-builder.md)与[主题开发](theme-development.md)。
+构建任务使用冻结包对应的主题和运行环境，经独立 runner 生成并核对产物；没有可用构建服务时返回失败，不自动使用另一主题。内部产物 manifest 记录主题包及运行环境摘要，站点主题资源位于 `/_themes/<packageDigest>/`。v1 发布可复用已保存并校验通过的产物；当前发布器对缺失产物返回 `LEGACY_RUNTIME_REQUIRED`，精确重建需恢复原构建环境。配置和开发命令见[主题构建服务](archive/theme-builder.md)与[主题开发](theme-development.md)。
 
-完整备份保留主题包、配置、源码及运行环境引用；构建镜像在独立运行环境仓库保留，不能仅凭博客备份中的镜像描述重建。恢复会清除后台/预览会话及一次性票据，既有预览标为过期并要求重新生成。离线恢复和镜像保留步骤见[运行与备份恢复](operations.md)及[主题构建服务](theme-builder.md)。
+完整备份保留主题包、配置、源码及运行环境引用；构建镜像在独立运行环境仓库保留，不能仅凭博客备份中的镜像描述重建。恢复会清除后台/预览会话及一次性票据，既有预览标为过期并要求重新生成。离线恢复和镜像保留步骤见[运行与备份恢复](operations.md)及[主题构建服务](archive/theme-builder.md)。
 
 ## 内容扩展与订阅任务
 

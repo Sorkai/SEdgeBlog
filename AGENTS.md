@@ -2,11 +2,11 @@
 
 ## 阅读顺序与当前阶段
 
-先阅读 `findings.md`、`task_plan.md`、`progress.md` 和 `docs/codex-handoff.md`，再按当前任务查阅 `docs/README.md`、`CONTRIBUTING.md` 及原始设计。新实例可通过 `tools/install/install.py` 准备 Linux 宿主，再从独立 `/setup/` 和 `/maintenance/` 完成建号与维护，操作见 `docs/browser-installation.md`。Go 核心、执行控制器和按需执行器已进入本地实现与集成验收，入口为 `docs/go-core-migration-design.md`、`docs/go-container-deployment.md` 和 `docs/go-resource-configuration.md`；Node 核心保留为兼容、差分与旧实例恢复路径。主题、进阶能力和多存储均已实现并完成最近一轮本地审查；发布前条件统一见 `docs/release-readiness.md`，证据见 `docs/evidence/full-review-2026-09-06.md`。历史过程已归档至 `docs/archive/`，其中的未来时态不代表当前缺失。用户已授权自主开发、安装修复和将代码保存到 GitHub；原始资料第 6 节的契约冻结后并行协作要求适用。
+先阅读 `findings.md`、`task_plan.md`、`progress.md` 和 `docs/codex-handoff.md`，再按当前任务查阅 `docs/README.md`、`CONTRIBUTING.md` 及原始设计。新实例用 `tools/install/install.py` 准备 Linux 宿主目录与配置，再用 `core setup` 建号，操作见 `docs/browser-installation.md`。**当前架构只有一条生产路线**：两个镜像（`sedge-core`、`sedge-updater`）加一份 1Panel Compose 编排；构建、预览、图片处理、附件探测与上传全部在 `core` 进程内完成。唯一权威设计见 `docs/core-runtime-consolidation-design.md`，部署入口为 `docs/go-container-deployment.md` 与 `docs/go-resource-configuration.md`。Node 兼容核心、执行控制器、一次性执行器、ClamAV 扫描与浏览器 `/setup/`、`/maintenance/` 容器入口已删除（`sedge console` 只留作源码本机调试），`docs/archive/` 中的相关设计只作历史记录。发布前条件见 `docs/release-readiness.md`，本轮证据见 `docs/evidence/core-runtime-consolidation-2026-11-30.md`。用户已授权自主开发、安装修复和将代码保存到 GitHub；原始资料第 6 节的契约冻结后并行协作要求适用。
 
 AI 操作能力入口为 `docs/ai-operations-guide.md` 与 `integrations/ai/README.md`，实施证据见 `docs/evidence/ai-operations-2026-09-07.md`。共享能力保持在 `packages/contracts`，变更后同步生成 Go 绑定及检查技能引用。实际 Codex 与协议测试已通过，Claude Code 客户端实测待补；本轮没有安装全局 skills 或开放生产接入。
 
-在线系统/主题更新和更新源实现入口为 `docs/online-update-guide.md`，唯一契约见 `docs/online-update-implementation-contract.md`，实际集成证据见 `docs/evidence/online-update-2026-09-08.md`。宿主更新器独立于核心，TUF 根与高水位不随来源切换重置；AI 更新复用本人批准及限额，当前分发包包含十个 skills、78 项共享操作。发行工作流均为手动触发，代码推送不授权发布标签、GHCR 包、正式更新目录或仓库公开。
+在线更新只保留极简 CNB 边车：Registry v2 查 `vX.Y.Z` 稳定标签、更新前一致性备份、原子改 `.env`、compose 滚动与健康检查失败回滚；TUF、sigstore、OCI layout 与 GitHub 发行工作流已删除。边车可独立启停，`core` 不依赖它启动。分发包包含 9 个 skills、61 项共享操作。代码推送不授权发布标签、制品库正式版本、生产更新或仓库公开。
 
 `资料/` 的 v0.3 原包保留为来源证据。本文件记录用户后续明确决定，冲突时以用户最新指示及下列覆盖项为准，不能恢复旧版已取消的要求。
 
@@ -14,7 +14,7 @@ AI 操作能力入口为 `docs/ai-operations-guide.md` 与 `integrations/ai/READ
 
 - 做新的博客系统，允许重新设计外观。Dream 是参考与可复用代码来源，不要求逐像素复刻；旧主题版本与配置不是开工前置条件。
 - 上游选择最新稳定发布并在复用时锁定提交。本轮已核对 Dream `1.22.7`；持续构建不要跟随浮动上游。
-- Astro 纯静态前台、Vue 后台、Go 核心与 Go 执行控制器、SQLite；Node/Astro 保留按需构建及共享正文渲染，Go/libvips 处理新图片，普通资源上传走 Go。旧 Node/Hono 核心用于兼容和迁移回退。Docker 资源由统一配置生成，2/4/8/16 GiB 档位按验收矩阵测量，不把容器限制等同整机实测；默认不需要 KV 或业务边缘函数。
+- Astro 纯静态前台、Vue 后台、Go 核心、SQLite；Node/Astro 只在核心内按需拉起子进程做构建与正文渲染，Go/libvips（`sedge-image`）处理新图片，上传在核心进程内完成。Node 兼容核心已彻底删除，没有回退路线。Docker 资源由统一配置生成，2/4/8/16 GiB 档位按验收矩阵测量，不把容器限制等同整机实测；默认不需要 KV 或业务边缘函数。
 - 首发 Markdown 编辑＋实时预览，包含留言板与构建期公式。友链、瞬间、AI 总结最初未列为首发必需，后续已获授权并实现，按需启用；迁移时仍记录已有数据的去向。
 - 可复用合适的开源方案与代码；优先成熟编辑器、解析器、公式、高亮、搜索与厂商 SDK。维护一份正文渲染契约供预览和静态构建使用，复用选择见 `docs/open-source-reuse.md`。
 - 用户已追加授权多存储开发：保留原 OSS，支持腾讯云 COS、标准 S3 与本地随站发布。新上传使用选定并冻结的存储策略；默认位置变更不修改既有版本。旧文章中的媒体 URL 保持原样，不自动批量迁移或换域名。
@@ -43,6 +43,6 @@ AI 操作能力入口为 `docs/ai-operations-guide.md` 与 `integrations/ai/READ
 - 编辑前核对本目录 Git、运行服务和未提交变更；并行工作先冻结契约和文件归属，由集成者协调共享 schema、锁文件与迁移。不能因分工复制第二套接口。
 - 界面变更先读 `DESIGN.md`；文档面向对应操作者，测试结果放证据或交接，不把实现阶段写进读者界面。
 - 源码、锁文件、主题许可与测试 fixture 入库；本机配置、数据库、备份、镜像、主题 ZIP 和缓存不入库。`.gitignore` 不保护已跟踪文件，提交前执行 `npm run check:repository`、`npm run check:private` 与 `git diff --check`。
-- `npm run verify` 保留 Node/前端共享基础检查；Go 改动另跑 `npm run verify:go`，原生媒体变更跑 `npm run test:go:native`。Go module、生成基线、contracts、迁移和共享配置由集成者协调，不并行创建另一套 schema。Docker 上下文变更另跑核心镜像与 smoke；主题构建运行时改变时重建、检查并保留固定 builder。按变更选择浏览器和完整恢复验证，不把一层证据代替另一层。
-- 不批量删除 `.local/`、数据卷或旧 builder 镜像；先核对归属、活动进程及备份/发布引用。根目录和 `资料/` 中的系统杂项可清理，原始设计内容不重写。
+- `npm run verify` 保留 Node/前端共享基础检查；Go 改动另跑 `npm run verify:go`，原生媒体变更跑 `npm run test:go:native`。Go module、生成基线、contracts、迁移和共享配置由集成者协调，不并行创建另一套 schema。Docker 上下文变更另跑两个镜像构建与 `tests/go-production-stack.py` 单核冒烟；主题运行时改变会改变 `tools/runtime-digest.txt`，必须重建镜像并在证据里记录新摘要。按变更选择浏览器和完整恢复验证，不把一层证据代替另一层。
+- 不批量删除 `.local/`、数据目录或镜像；先核对归属、活动进程及备份/更新引用。根目录和 `资料/` 中的系统杂项可清理，原始设计内容不重写。
 - 当前阶段继续保持本地验收边界；提交推送私有 GitHub 不代表授权发布标签、开源许可、生产部署或切换。完成后更新交接，区分本轮结果与历史记录。

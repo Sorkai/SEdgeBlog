@@ -1,20 +1,32 @@
 # SEdgeBlog 当前工作计划
 
+## 核心运行时合并（2026-11-30，已完成）
+
+方案见[核心运行时合并设计](docs/core-runtime-consolidation-design.md)，实施记录见[本轮证据](docs/evidence/core-runtime-consolidation-2026-11-30.md)。结果：6 镜像 → 2 镜像（`sedge-core`、`sedge-updater`），删除 Node 兼容核心、执行控制器、一次性执行器、ClamAV 扫描与 TUF 在线更新；`build`/`render`/`media`/`inspect`/`upload` 全部收进 `core` 进程；4 档位 2/4/8/16 GiB「只警告不拒绝」。
+
+- [x] P1 删除冗余：`apps/server`、根 `Dockerfile`、`compose.yaml`、六个专用 Dockerfile、执行器/控制器/扫描/更新源相关 Go 包与前端页面、37 个依赖 `apps/server` 的根测试。
+- [x] P2 合运行时：`internal/executor` 重写为进程内执行器（进程组超时、`argv` 直传、有界输出、单并发队列），新增 `internal/mediaprobe`、`mediaprobe.Inspect` 委托、`tools/executor-entry.ts`、`tools/e2e/core.sh`。
+- [x] P3 数据库与契约：`LatestGoSchema = 1` 单步建表；`go_executor_tasks` 去掉 digest/epoch/fence/lease；`asset_sources` 去掉 scan 字段；`packages/contracts` 重写 updates 并删扫描模型。
+- [x] P4 极简更新器：`internal/updater`（协议客户端）+ `internal/updaterhost`（Registry v2、备份、`.env` 原子改写、compose 滚动、健康检查回滚）+ `cmd/sedge-updater`；核心侧 `update_routes.go` 与 `internal_backup.go`。
+- [x] P5 编排与镜像：`Dockerfile.core`、`Dockerfile.updater`、`compose.go.yml`、`deploy/go/*`、`.cnb.yml`、`tools/deploy/*`、`tools/install/*` 全部按两镜像重写。
+- [x] P6 资源与自检：`internal/resources` 统一档位、`resources generate|compose|check|doctor`、启动自检（`sedge-image --version`、`tools/runtime-digest.txt` 取代手填摘要）。
+- [x] P7 文档：`docs/README.md`、容器部署、资源配置、媒体管理、运维、发布准备、交接与本文件重写；11 份过期设计移入 `docs/archive/`。
+- [ ] 目标机验收（需真实宿主）：2 GiB 与 8 GiB Linux 主机各跑一次安装到发布，24h soak、备份恢复、更新回滚各一次。
+
 ## 工具链与依赖（2026-11-23）
 
 方案与验证口径见[工具链升级方案](docs/toolchain-upgrade-plan.md)。
 
-- [x] Go 版本核对：1.27.4 已是官方最高稳定版，`go.mod`、六个 Dockerfile 摘要与 CI 镜像一致，无需改动。
+- [x] Go 版本核对：1.27.4 已是官方最高稳定版，`go.mod`、当时的六个 Dockerfile 摘要与 CI 镜像一致，无需改动（合并后只剩两个 Dockerfile，`go mod tidy` 已清掉 sigstore 与 go-tuf）。
 - [x] 批次 A 安全补丁：hono 4.13.20、`@hono/node-server` 2.1.11（CVE-2026-126358 通配中间件绕过）、astro 7.4.13（标签名属性注入）、fast-xml-parser 5.12.1；`npm audit` 从 4 条到 0；新增 `tests/hono-wildcard-middleware.test.ts`。
 - [x] 本机环境：Node 24.22.3、pkg-config、libvips 8.18.7，`go vet ./...` 可本地跑。
-- [x] 批次 B：Go 直接依赖 18 项（govips 2.20、sigstore 1.11.4、aws-sdk 1.48、六个 `x/*` 等）；本机 build/vet/race/native/govulncheck/verify:go 全过。
+- [x] 批次 B：Go 直接依赖 18 项（govips 2.20、sigstore 1.11.4、aws-sdk 1.48、六个 `x/*` 等）；本机 build/vet/race/native/govulncheck/verify:go 全过。合并后 sigstore 与 go-tuf 已随 TUF 更新链删除。
 - [x] 批次 C：npm 直接依赖 23 项升到补丁与兼容次版本；`shiki` 高亮产物逐字节对照一致。
 - [x] 批次 D1：`better-sqlite3` 13.0.3 → 13.2.0（改用 prebuilds，SQLite 3.54.1）。
 - [x] 批次 D2：`pagefind` 1.5.2 → 1.6.0；ICU4X 分词下 11 个中文查询与旧版结果完全一致。
 - [x] 批次 D3：`@playwright/test` 1.63.0 → 1.65.1；chromium 改用 Chrome for Testing，镜像源已逐条验证。
 - [x] 批次 D4：`vite` 8.3.8 → 8.4.0；manifest 因 worker chunk 从 103 涨到 412 条，首屏计算与预算不受影响。
 - [x] 批次 E：`CONTRIBUTING.md` 写清 Node 切换（`fnm use 24`）、libvips 的 keg-only 坑，以及缺组件时以 `go-core` 为准；升级记录收尾。
-- [ ] 批次 E：`CONTRIBUTING.md` 写清 Node 切换与 libvips 前提。
 
 ## 旧站体验补齐（2026-11-23）
 
@@ -119,11 +131,11 @@ CI 配额问题已随本轮推送解除：`validate`、`go-core`、五类镜像�
 
 ## 当前实现与后续验收
 
-Go 核心与按需执行器、浏览器安装维护、受限 AI 操作、系统与主题在线更新均已完成对应本地实现及集成验收。当前操作从[文档导航](docs/README.md)进入，分层证据和环境归属见[开发交接](docs/codex-handoff.md)。
+两镜像架构、进程内执行器、极简 CNB 更新边车、受限 AI 操作与安装脚本均已完成本地实现与集成验收。当前操作从[文档导航](docs/README.md)进入，分层证据和环境归属见[开发交接](docs/codex-handoff.md)。
 
 - Claude Code 实际客户端验收仍需可用客户端及登录环境。
 - 目标 2/4/8/16 GiB 整机与持续负载、外部服务和实体设备按[发布准备](docs/release-readiness.md)验收。
-- 正式签名根、GitHub/GHCR 私有与公开发行、境内网络、systemd 自升级及剩余故障矩阵仍需对应环境验证。
+- CNB 制品库的正式发行（打 `vX.Y.Z` 标签、双架构构建）、境内网络与边车真实回滚演练仍需对应环境验证。
 - 生产导入、域名切换、旧站下线和正式发行分别保留明确授权边界。
 
 此前阶段、已完成清单及当时假设见[截至本轮前的计划](docs/archive/task_plan-2026-09-08.md)。原始任务仍用 T0–T7，不另建任务编号体系。

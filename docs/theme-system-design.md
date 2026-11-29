@@ -1,6 +1,6 @@
 # SEdgeBlog 主题系统设计
 
-本文保留主题系统的原始设计依据。首版现已实现；实际命令和接口以 [主题开发](theme-development.md)、[构建器部署](theme-builder.md) 和 [实施契约](theme-implementation-contract.md) 为准。验证结果见 [主题验收记录](evidence/theme-system-2026-09-05.md)。
+本文保留主题系统的原始设计依据。首版现已实现；实际命令和接口以 [主题开发](theme-development.md)、[构建器部署](archive/theme-builder.md) 和 [实施契约](theme-implementation-contract.md) 为准。验证结果见 [主题验收记录](evidence/theme-system-2026-09-05.md)。
 
 ## 1. 设计结论
 
@@ -224,7 +224,7 @@ Astro 主题会在构建时执行代码，清单合法、摘要一致不代表�
 | [基础布局](../apps/site/src/layouts/Layout.astro) | 提取宿主文档框架和 Paper 布局，分离公共行为与主题样式 |
 | [互动脚本](../packages/theme-sdk/src/scripts/interactions.ts) | 已移入 SDK 默认组件内部，解除主题对原有选择器的依赖 |
 | [构建器](../packages/publisher/src/build.ts) | 按冻结摘要装配主题与静态导入模块，接入隔离 runner |
-| [发布与回滚](../apps/server/src/content.ts) | 冻结主题快照，区分内容回滚与主题恢复 |
+| [发布与回滚](../apps/core-go/internal/content/content.go) | 冻结主题快照，区分内容回滚与主题恢复 |
 | [编辑器预览](../apps/admin/src/components/Preview.vue) | 保留正文预览，新增独立的整站主题预览流程 |
 | [视觉规范](../DESIGN.md) | 将 Paper 专属视觉移入主题规范，根规范保留通用可用性与产品约束 |
 
