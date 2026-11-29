@@ -6,7 +6,6 @@ import (
 	"errors"
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/apierr"
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/assets"
-	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/runner"
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/storage"
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/uploadtask"
 	"sync"
@@ -41,7 +40,7 @@ func (s *Service) AssetDelivery(store *storage.Service) assets.DeliverObject {
 			defer mu.Unlock()
 			return save(current)
 		}
-		receive := func(ctx context.Context, receipt *runner.UploadCheckpoint) error {
+		receive := func(ctx context.Context, receipt *uploadtask.BridgeCheckpoint) error {
 			if receipt.Identity != r.Binding.Identity || receipt.ObjectKey != r.ObjectKey || receipt.Digest != r.Expected.SHA256 {
 				return errors.New("upload checkpoint ownership mismatch")
 			}

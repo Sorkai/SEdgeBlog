@@ -3,7 +3,6 @@ package security
 import (
 	"context"
 	"encoding/json"
-	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/contracts"
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/cryptox"
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/database"
 	"net/http"
@@ -16,29 +15,19 @@ type AgentOperationPermission struct {
 	ReadOnly            bool
 	AllowedCapabilities []string
 }
-type UpdateScope struct {
-	SourceIDs            []string `json:"sourceIds"`
-	ReleaseKinds         []string `json:"releaseKinds"`
-	Channels             []string `json:"channels"`
-	MaxDownloadBytes     int64    `json:"maxDownloadBytes"`
-	MaxProbeBytes        int64    `json:"maxProbeBytes"`
-	AllowedRepairActions []string `json:"allowedRepairActions"`
-}
-
 type AgentGrant struct {
-	UpdateScope      *UpdateScope `json:"updateScope,omitempty"`
-	ID               string       `json:"id"`
-	Name             string       `json:"name"`
-	Operations       []string     `json:"operations"`
-	ContentScope     string       `json:"contentScope"`
-	ContentIDs       []string     `json:"contentIds"`
-	TargetIDs        []string     `json:"targetIds"`
-	StoragePolicyIDs []string     `json:"storagePolicyIds"`
-	MaxUploadBytes   int64        `json:"maxUploadBytes"`
-	MaxBatchItems    int64        `json:"maxBatchItems"`
-	ExpiresAt        string       `json:"expiresAt"`
-	CreatedAt        string       `json:"createdAt"`
-	RevokedAt        *string      `json:"revokedAt"`
+	ID               string   `json:"id"`
+	Name             string   `json:"name"`
+	Operations       []string `json:"operations"`
+	ContentScope     string   `json:"contentScope"`
+	ContentIDs       []string `json:"contentIds"`
+	TargetIDs        []string `json:"targetIds"`
+	StoragePolicyIDs []string `json:"storagePolicyIds"`
+	MaxUploadBytes   int64    `json:"maxUploadBytes"`
+	MaxBatchItems    int64    `json:"maxBatchItems"`
+	ExpiresAt        string   `json:"expiresAt"`
+	CreatedAt        string   `json:"createdAt"`
+	RevokedAt        *string  `json:"revokedAt"`
 }
 
 func WithPrincipal(ctx context.Context, p *Principal) context.Context {
@@ -122,9 +111,6 @@ func (s *Service) AuthorizeAgentOperation(ctx context.Context, p *Principal, nam
 	g, err := s.agentGrant(ctx, fresh)
 	if err != nil {
 		return err
-	}
-	if (strings.HasPrefix(name, "updates.") || strings.HasPrefix(name, "theme-updates.")) && g.UpdateScope == nil {
-		return failure(403, "AGENT_UPDATE_SCOPE_REQUIRED", "请由站长明确授权更新范围")
 	}
 	op, ok := s.agentOperations[name]
 	if !ok || !containsAgent(g.Operations, name) || (p.AgentOAuthScopes != nil && !containsAgent(p.AgentOAuthScopes, name)) || !capabilities[fresh.Role][op.Capability] {
@@ -216,14 +202,9 @@ func (s *Service) registerAgentGrants(mux *http.ServeMux) {
 	})
 }
 func (s *Service) createAgentGrant(c *call) (any, error) {
-	b, e := c.body("name", "operations", "contentScope", "contentIds", "targetIds", "storagePolicyIds", "maxUploadBytes", "maxBatchItems", "expiresAt", "updateScope")
+	b, e := c.body("name", "operations", "contentScope", "contentIds", "targetIds", "storagePolicyIds", "maxUploadBytes", "maxBatchItems", "expiresAt")
 	if e != nil {
 		return nil, e
-	}
-	if scope, ok := b["updateScope"]; ok {
-		if _, e := contracts.ParseObject("AgentUpdateScopeSchema", scope); e != nil {
-			return nil, validation("updateScope", "Invalid update scope")
-		}
 	}
 	encoded, e := json.Marshal(b)
 	if e != nil {
@@ -273,13 +254,7 @@ func (s *Service) createAgentGrant(c *call) (any, error) {
 		if e = s.RequireStepUp(c.ctx, fresh); e != nil {
 			return nil, e
 		}
-		if g.UpdateScope != nil && (fresh.Role != "owner" || len(g.UpdateScope.SourceIDs) > 10 || len(g.UpdateScope.ReleaseKinds) > 3 || len(g.UpdateScope.Channels) > 10 || g.UpdateScope.MaxDownloadBytes < 0 || g.UpdateScope.MaxProbeBytes < 0) {
-			return nil, validation("updateScope", "Invalid update scope")
-		}
 		for _, name := range g.Operations {
-			if (strings.HasPrefix(name, "updates.") || strings.HasPrefix(name, "theme-updates.")) && g.UpdateScope == nil {
-				return nil, validation("updateScope", "Update scope required")
-			}
 			op, ok := s.agentOperations[name]
 			if !ok || !capabilities[fresh.Role][op.Capability] {
 				return nil, validation("operations", "Operation unavailable for this account")

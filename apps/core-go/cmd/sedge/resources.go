@@ -26,17 +26,13 @@ func resourceCommand(args []string, stdout io.Writer) error {
 	source := flags.String("source", "", "已有资源 YAML（compose/check/doctor 必需）")
 	format := flags.String("format", "yaml", "generate 输出 yaml 或 compose")
 	output := flags.String("output", "", "保存为新文件；默认标准输出，拒绝覆盖")
-	memory := flags.String("reserve-memory", "0B", "其他服务的内存预留，另加在预设主机余量之上")
+	memory := flags.String("reserve-memory", "0B", "其他服务的内存预留")
 	cpu := flags.Float64("reserve-cpus", 0, "其他服务的 CPU 预留")
-	scan := flags.Bool("check-scan", false, "仅校验已启用扫描时的资源容量，不修改扫描策略")
 	if e := flags.Parse(args); e != nil {
 		return e
 	}
 	if flags.NArg() != 0 {
 		return errors.New("unexpected resources arguments")
-	}
-	if len(args) > 0 && args[0] == "" {
-		return errors.New("empty resources argument")
 	}
 	if command != "generate" {
 		unsupported := ""
@@ -47,9 +43,6 @@ func resourceCommand(args []string, stdout io.Writer) error {
 		})
 		if unsupported != "" {
 			return fmt.Errorf("%s does not use --%s", command, unsupported)
-		}
-		if command != "doctor" && *cpu != 0 {
-			return errors.New("CPU reservations are checked by generate auto or doctor")
 		}
 	}
 	reserveMemory, e := resources.ParseBytes(*memory)
@@ -74,7 +67,7 @@ func resourceCommand(args []string, stdout io.Writer) error {
 			}
 			machine = &found
 		}
-		proposal, e := resources.Propose(*profile, machine, reserve, *scan)
+		proposal, e := resources.Propose(*profile, machine, reserve)
 		if e != nil {
 			return e
 		}
@@ -82,40 +75,32 @@ func resourceCommand(args []string, stdout io.Writer) error {
 		if e != nil {
 			return e
 		}
-		proposal.Config, e = resources.Resolve(effective, env, *scan)
+		resolved, e := resources.Resolve(effective, env)
 		if e != nil {
 			return e
 		}
-		if _, overridden := env["SEDGE_HOST_RESERVE"]; overridden {
-			if reserveMemory > resources.Bytes(9223372036854775807)-proposal.Config.Resources.HostReserve {
-				return errors.New("host reservation overflows")
-			}
-			proposal.Config.Resources.HostReserve += reserveMemory
-		}
+		// Host sizing never blocks generation; the warnings are part of the file
+		// header and the installer prints them again.
+		advisories := []string{}
 		if machine != nil {
-			if e = resources.Fits(proposal.Config, *machine, *cpu); e != nil {
-				return e
-			}
+			advisories = resources.Advisories(resolved, *machine)
 		}
 		switch *format {
 		case "yaml":
-			raw, e = resources.RuntimeYAML(proposal.Config)
+			raw, e = resources.RuntimeYAML(resolved)
 		case "compose":
-			raw, e = resources.ComposeOverride(proposal.Config)
+			raw, e = resources.ComposeOverride(resolved)
 		default:
 			return errors.New("format 应为 yaml 或 compose")
 		}
 		if e != nil {
 			return e
 		}
-		metadata, _ := json.Marshal(map[string]any{"machine": proposal.Machine, "otherServices": proposal.OtherServices})
+		metadata, _ := json.Marshal(map[string]any{"machine": proposal.Machine, "otherServices": proposal.OtherServices, "advisories": advisories})
 		raw = append([]byte("# 安装建议："+string(metadata)+"\n"), raw...)
 	} else {
 		if *source == "" {
 			return errors.New("此子命令需要 --source 资源 YAML")
-		}
-		if reserveMemory != 0 {
-			return errors.New("已有 YAML 的 hostReserve 已固定；内存预留请在 generate 时指定")
 		}
 		file, e := os.Open(*source)
 		if e != nil {
@@ -126,7 +111,7 @@ func resourceCommand(args []string, stdout io.Writer) error {
 		if e != nil || len(body) > 1<<20 {
 			return errors.New("资源配置超过读取上限")
 		}
-		c, e := resources.Resolve(body, env, *scan)
+		c, e := resources.Resolve(body, env)
 		if e != nil {
 			return e
 		}
@@ -134,16 +119,20 @@ func resourceCommand(args []string, stdout io.Writer) error {
 		case "compose":
 			raw, e = resources.ComposeOverride(c)
 		case "check":
-			raw, e = json.MarshalIndent(map[string]any{"valid": true, "profile": c.Profile, "revision": c.Revision(), "requiredCpus": resources.RequiredCPUs(c), "instanceMemory": c.Resources.MemoryBudget, "hostReserve": c.Resources.HostReserve}, "", "  ")
+			raw, e = json.MarshalIndent(map[string]any{"valid": true, "profile": c.Profile, "revision": c.Revision(), "coreMemory": c.Core.Memory, "coreCpu": c.Core.CPU}, "", "  ")
 		case "doctor":
 			machine, probeErr := resources.Detect()
 			if probeErr != nil {
-				return probeErr
+				// Detection is advisory: an unsupported host reports the reason
+				// and still exits 0, because configuration itself was valid.
+				raw, _ = json.MarshalIndent(map[string]any{"valid": true, "fitsVisibleMachine": true, "profile": c.Profile, "revision": c.Revision(), "detection": probeErr.Error()}, "", "  ")
+				break
 			}
-			if e = resources.Fits(c, machine, *cpu); e != nil {
-				return e
+			advisories := resources.Advisories(c, machine)
+			for _, warning := range advisories {
+				fmt.Fprintln(os.Stderr, "[WARN] "+warning)
 			}
-			raw, e = json.MarshalIndent(map[string]any{"valid": true, "fitsVisibleMachine": true, "profile": c.Profile, "revision": c.Revision(), "machine": machine, "reservedCpus": *cpu}, "", "  ")
+			raw, e = json.MarshalIndent(map[string]any{"valid": true, "fitsVisibleMachine": len(advisories) == 0, "profile": c.Profile, "revision": c.Revision(), "machine": machine, "advisories": advisories}, "", "  ")
 		}
 		if e != nil {
 			return e

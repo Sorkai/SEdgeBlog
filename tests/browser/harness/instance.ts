@@ -1,8 +1,5 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { openDb } from '../../../apps/server/src/db.ts';
-import { passwordHash } from '../../../apps/server/src/auth.ts';
-import { initAuthorization } from '../../../apps/server/src/authorization.ts';
 import {
   ownerPassword,
   ownerUsername,
@@ -20,6 +17,9 @@ export const instanceEnvironment = () => ({
   // publish nothing the browser journeys read.
   SEDGE_DISABLE_WORKER: '1',
   SEDGE_CODE_ROOT: repositoryRoot,
+  SEDGE_E2E_SEED: '1',
+  SEDGE_E2E_USERNAME: ownerUsername,
+  SEDGE_E2E_PASSWORD: ownerPassword,
 });
 
 // Storage, cloud and mail variables must not leak in from a developer's shell:
@@ -54,38 +54,15 @@ export const cleanEnvironment = (extra: Record<string, string> = {}) => {
 };
 
 /**
- * First-account bootstrap, identical to the existing API regression fixtures
- * (tests/core.test.ts, tests/collaboration.test.ts): open the real schema, hash
- * a synthetic password with the real hasher, insert the single admin, then let
- * the real authorization initializer promote it to owner. It is safe to run
- * whether or not the core has already opened the file, because the Playwright
- * web server and the global setup have no guaranteed order.
+ * Prepare the disposable runtime directory.
+ *
+ * The owner account itself is created by the core's own `setup` command inside
+ * `tools/e2e/core.sh`, before the server starts: the Go core takes an exclusive
+ * instance lock, so seeding an already running instance from the test runner
+ * would be a race, not a setup step.
  */
 export async function seedInstance() {
   await mkdir(dataPath, { recursive: true, mode: 0o700 });
-  const db = openDb(databasePath);
-  try {
-    const existing = db
-      .prepare('SELECT 1 FROM admins WHERE username=?')
-      .get(ownerUsername) as unknown;
-    if (!existing) {
-      db.prepare('INSERT INTO admins VALUES(?,?)').run(
-        ownerUsername,
-        await passwordHash(ownerPassword),
-      );
-      initAuthorization(db);
-    }
-    const owner = db
-      .prepare(
-        "SELECT a.id id FROM account_ids a JOIN account_profiles p ON p.account_id=a.id WHERE a.username=? AND p.role='owner'",
-      )
-      .get(ownerUsername) as { id: string } | undefined;
-    if (!owner)
-      throw new Error(
-        'the seeded account was not promoted to owner; the browser journeys need owner capabilities',
-      );
-    return { databasePath, dataPath, accountId: owner.id };
-  } finally {
-    db.close();
-  }
+  await mkdir(join(runtimeRoot, 'bin'), { recursive: true, mode: 0o700 });
+  return { databasePath, dataPath };
 }

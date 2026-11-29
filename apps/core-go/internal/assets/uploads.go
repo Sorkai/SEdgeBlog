@@ -68,13 +68,6 @@ func (s *Service) CreateUpload(ctx context.Context, p *security.Principal, raw a
 	if e != nil {
 		return nil, e
 	}
-	policy, e := s.ScanPolicy(ctx)
-	if e != nil {
-		return nil, e
-	}
-	if t.Kind != "image" && policy.Enabled && !s.available("scan") {
-		return nil, fail(409, "ASSET_SCANNER_UNAVAILABLE", "附件上传尚未启用，请联系管理员配置扫描组件")
-	}
 	if t.Kind != "image" && !s.available("inspect") {
 		return nil, fail(409, "MEDIA_PROBE_UNAVAILABLE", "音视频检查未完成，请检查文件与媒体组件")
 	}
@@ -105,13 +98,6 @@ func (s *Service) CreateUpload(ctx context.Context, p *security.Principal, raw a
 		if e = s.quota(ctx, input.Size); e != nil {
 			return e
 		}
-		policy, e = s.ScanPolicy(ctx)
-		if e != nil {
-			return e
-		}
-		if t.Kind != "image" && policy.Enabled && !s.available("scan") {
-			return fail(409, "ASSET_SCANNER_UNAVAILABLE", "附件上传尚未启用，请联系管理员配置扫描组件")
-		}
 		if _, e = s.DB.Exec(ctx, "INSERT INTO asset_uploads VALUES(?,?,?,?,?,?,?,?,?,'receiving',NULL,NULL,?,?,NULL,NULL,NULL)", input.OperationID, p.AccountID, hash, input.Name, input.MIME, input.Size, input.SHA256, input.Alt, input.Group, s.stamp(s.options.Now().Add(24*time.Hour)), s.now()); e != nil {
 			return e
 		}
@@ -122,9 +108,6 @@ func (s *Service) CreateUpload(ctx context.Context, p *security.Principal, raw a
 			return e
 		}
 		if e = s.bindStorage(ctx, "upload", input.OperationID, binding); e != nil {
-			return e
-		}
-		if e = s.bindScan(ctx, "upload", input.OperationID, policy.Revision); e != nil {
 			return e
 		}
 		if e = s.audit(ctx, "asset.upload.start", input.OperationID); e != nil {
@@ -458,15 +441,8 @@ func (s *Service) CompleteUpload(ctx context.Context, p *security.Principal, id 
 		if e != nil {
 			return e
 		}
-		policy, e := s.scanBinding(ctx, "upload", id)
+		version, e := s.enqueueVersion(ctx, p, source, map[string]any{}, binding)
 		if e != nil {
-			return e
-		}
-		version, e := s.enqueueVersion(ctx, p, source, map[string]any{}, binding, policy)
-		if e != nil {
-			return e
-		}
-		if _, e = s.DB.Exec(ctx, "INSERT INTO asset_scan_bindings SELECT 'required-version',?,revision FROM asset_scan_bindings WHERE entity_type='required-upload' AND entity_id=? ON CONFLICT(entity_type,entity_id) DO UPDATE SET revision=MAX(revision,excluded.revision)", version["versionId"], id); e != nil {
 			return e
 		}
 		if _, e = s.DB.Exec(ctx, "UPDATE asset_uploads SET state='processing',job_id=?,lease_owner=NULL,lease_until=NULL,error=NULL WHERE id=?", version["jobId"], id); e != nil {

@@ -240,6 +240,7 @@ function sample(schema: any, depth = 0): any {
       '1',
       'sha256:' + 'a'.repeat(64),
       '1.0.0',
+      'v1.2.3',
       './theme.json',
       'org.theme',
       '#123456',

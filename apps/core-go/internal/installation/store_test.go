@@ -247,7 +247,7 @@ func TestStoreRevisionCoversSettingsAndResources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config, err := resources.Resolve(raw, resources.EnvironmentOverrides(func(k string) string { return env[k] }), false)
+	config, err := resources.Resolve(raw, resources.EnvironmentOverrides(func(k string) string { return env[k] }))
 	if err != nil {
 		t.Fatal(err)
 	}

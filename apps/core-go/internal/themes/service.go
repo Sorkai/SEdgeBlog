@@ -282,7 +282,7 @@ func (s *Service) Publishing(ctx context.Context) (Object, error) {
 	return snapshot, nil
 }
 func (s *Service) AssertPublishingCompatibility(ctx context.Context, theme, extensions Object) error {
-	if text(theme, "runtimeDigest") != s.RuntimeDigest && (s.Executors == nil || !s.Executors.HasHistoricalBuildRuntime(text(theme, "runtimeDigest"))) {
+	if text(theme, "runtimeDigest") != s.RuntimeDigest {
 		return apierr.New(409, "THEME_RUNTIME_UPGRADE_REQUIRED", "构建环境已升级，请在外观中重新生成预览并发布，再发布内容")
 	}
 	pkg, e := s.ReadPackage(ctx, text(theme, "packageDigest"))

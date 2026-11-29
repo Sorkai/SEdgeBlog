@@ -240,23 +240,18 @@ func TestGrantInvalidatedBeforeSubmitDoesNotBecomeUnknown(t *testing.T) {
 	state(t, s, "deployments", d, "blocked")
 }
 
-func TestTransportFailureRetainsRunningDurableBuild(t *testing.T) {
+func TestLocalBuildFailureFailsRelease(t *testing.T) {
 	s, _, _ := fixture(t)
 	id := release(t, s, 1, "queued", true)
-	task := database.MustID()
-	now := database.Now()
-	exec(t, s.DB, `INSERT INTO go_executor_tasks(id,kind,input_path,input_digest,executor_digest,resource_revision,instance_id,epoch,attempt,fence,execution_key,state,created_at,updated_at) VALUES(?,'build','input','digest','executor','revision','instance','epoch',1,1,?,'running',?,?)`, task, task, now, now)
-	exec(t, s.DB, "INSERT INTO go_artifact_builds VALUES(?,?,?,?,?)", filepath.Join(s.DataDir, "releases", id), "bundle-hash", id, task, now)
 	s.Build = func(context.Context, cryptox.OrderedObject, string) (*build.Artifact, error) {
-		return nil, errors.New("controller response unavailable")
+		return nil, errors.New("astro build failed")
 	}
 	if _, e := s.RunOne(context.Background(), "owner", func() bool { return true }); e != nil {
 		t.Fatal(e)
 	}
-	state(t, s, "releases", id, "building")
-	state(t, s, "go_executor_tasks", task, "running")
-	job, _ := s.DB.One(context.Background(), "SELECT state,next_attempt FROM jobs WHERE release_id=?", id)
-	if job.String("state") != "queued" || job.Int("next_attempt") == 0 {
+	state(t, s, "releases", id, "failed")
+	job, _ := s.DB.One(context.Background(), "SELECT state FROM jobs WHERE release_id=?", id)
+	if job == nil || job.String("state") != "failed" {
 		t.Fatal(job)
 	}
 }

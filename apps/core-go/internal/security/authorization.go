@@ -305,20 +305,13 @@ func cr(methods, pattern, action string) capabilityRoute {
 
 // Keep this allow-list aligned with authorization.ts: unknown routes fail closed.
 var capabilityRoutes = []capabilityRoute{
-	cr("GET", `updates/(status|sources|operations/[^/]+)`, "updates.read"),
-	cr("POST", `updates/(check|downloads|sources/probe)`, "updates.prepare"),
-	cr("PUT", `updates/policy`, "updates.manage"),
-	cr("POST", `updates/(plans|apply|recovery-plans|recover|progress-grants|sources/(plans|apply)|operations/[^/]+/cancel)`, "updates.manage"),
-	cr("GET", `theme-updates(?:/operations/[^/]+)?`, "settings.manage"),
-	cr("POST", `theme-updates/(plans|install)`, "settings.manage"),
+	cr("GET", `updates/(status|runs/[^/]+)`, "updates.read"),
+	cr("POST", `updates/(check|apply)`, "updates.manage"),
 	cr("GET|POST|DELETE", `agent-grants(?:/[^/]+)?`, "security.self"),
 	cr("GET|POST", `agent-consents/[^/]+`, "security.self"),
 	cr("GET", `agent-candidates/[^/]+`, "security.self"),
 	cr("POST", `agent-candidates/[^/]+/preview-access`, "security.self"),
 	cr("GET|POST", `agent-(catalog|plans|operations)(?:/[^/]+(?:/(approve|reject))?)?`, "security.self"),
-	cr("GET|PATCH", `scan-policy`, "storage.manage"),
-	cr("POST", `assets/[^/]+/rescan|assets/jobs/[^/]+/retry-scan-policy`, "storage.manage"),
-	cr("GET", `asset-rescans/[^/]+`, "media.read"),
 	cr("GET", "session", "security.self"),
 	cr("GET|DELETE", `account/sessions(?:/[^/]+)?`, "security.self"),
 	cr("PUT", `accounts/password`, "security.self"),

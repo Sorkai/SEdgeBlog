@@ -25,8 +25,8 @@ func TestCLIResourcesGenerateCheckComposeAndRefuseOverwrite(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	c, e := resources.Resolve(raw, nil, false)
-	if e != nil || c.Profile != "compact" || c.Resources.HostReserve != 640*resources.MiB {
+	c, e := resources.Resolve(raw, nil)
+	if e != nil || c.Profile != "compact" || c.Core.Memory != 768*resources.MiB {
 		t.Fatal(c.Profile, e)
 	}
 	out, e = cli(t, "resources", "check", "--source", runtimePath)
@@ -72,18 +72,15 @@ func TestCLIResourcesAutoUsesVisibleCapacity(t *testing.T) {
 	if e != nil {
 		t.Skip("automatic probe unsupported on this host: " + e.Error())
 	}
-	expected, expectedError := resources.Propose("auto", &machine, resources.Reservation{}, false)
-	out, e := cli(t, "resources", "generate")
-	if expectedError != nil {
-		if e == nil {
-			t.Fatal("resource auto ignored hard limits", string(out))
-		}
-		return
+	expected, e := resources.Propose("auto", &machine, resources.Reservation{})
+	if e != nil {
+		t.Fatal(e)
 	}
+	out, e := cli(t, "resources", "generate")
 	if e != nil {
 		t.Fatal(string(out), e)
 	}
-	c, e := resources.Resolve(out, nil, false)
+	c, e := resources.Resolve(out, nil)
 	if e != nil || c.Profile != expected.Config.Profile || c.Revision() != expected.Config.Revision() {
 		t.Fatal("CLI auto diverged from hard-limit probe", c.Profile, expected.Config.Profile, e)
 	}
@@ -94,7 +91,7 @@ func TestCLIResourcesInvalidInputAndNoFileMutation(t *testing.T) {
 	if e := os.WriteFile(invalid, []byte("profile: compact\nunknown: true\n"), 0600); e != nil {
 		t.Fatal(e)
 	}
-	cases := [][]string{{"generate", "--profile", "invalid"}, {"generate", "--reserve-memory", "-1MiB"}, {"generate", "--reserve-cpus", "NaN"}, {"generate", "--profile", "compact", "--check-scan"}, {"generate", "--format", "json"}, {"generate", "--profile", "compact", "--source", invalid}, {"check", "--source", invalid}, {"check"}, {"check", "--source", invalid, "--profile", "balanced"}, {"compose", "--source", invalid}, {"bogus"}, {""}}
+	cases := [][]string{{"generate", "--profile", "invalid"}, {"generate", "--reserve-memory", "-1MiB"}, {"generate", "--reserve-cpus", "NaN"}, {"generate", "--format", "json"}, {"generate", "--profile", "compact", "--source", invalid}, {"check", "--source", invalid}, {"check"}, {"check", "--source", invalid, "--profile", "balanced"}, {"compose", "--source", invalid}, {"bogus"}, {""}}
 	for _, args := range cases {
 		t.Run(strings.Join(args, "_"), func(t *testing.T) {
 			if out, e := cli(t, append([]string{"resources"}, args...)...); e == nil {
@@ -130,7 +127,7 @@ func TestCLIResourcesFreezesExplicitEnvironmentWithoutOpeningDatabase(t *testing
 	if e != nil {
 		t.Fatal(string(out), e)
 	}
-	c, e := resources.Resolve(out, nil, false)
+	c, e := resources.Resolve(out, nil)
 	if e != nil || c.Core.MaxRequests != 17 || c.Core.RequestTimeout != resources.Duration(35*time.Second) {
 		t.Fatal("explicit environment not frozen", c.Core, e)
 	}

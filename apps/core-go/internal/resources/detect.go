@@ -16,6 +16,7 @@ import (
 type Machine struct {
 	HostMemory Bytes    `json:"hostMemory"`
 	Memory     Bytes    `json:"effectiveMemory"`
+	Swap       Bytes    `json:"swap"`
 	HostCPUs   float64  `json:"hostCpus"`
 	CPUs       float64  `json:"effectiveCpus"`
 	Limits     []string `json:"limits"`
@@ -36,7 +37,8 @@ func Detect() (Machine, error) {
 			return Machine{}, fmt.Errorf("invalid host memory")
 		}
 		cpu := float64(runtime.NumCPU())
-		return Machine{HostMemory: Bytes(size), Memory: Bytes(size), HostCPUs: cpu, CPUs: cpu, Limits: []string{"host"}}, nil
+		swap, _ := exec.Command("sysctl", "-n", "vm.swapusage").Output()
+		return Machine{HostMemory: Bytes(size), Memory: Bytes(size), Swap: swapBytes(string(swap)), HostCPUs: cpu, CPUs: cpu, Limits: []string{"host"}}, nil
 	default:
 		return Machine{}, fmt.Errorf("automatic resource detection is unsupported on %s; choose an explicit profile", runtime.GOOS)
 	}
@@ -49,9 +51,14 @@ func DetectLinux(read ReadFile, hostCPU float64) (Machine, error) {
 	if e != nil {
 		return Machine{}, fmt.Errorf("host memory unavailable")
 	}
-	var memory Bytes
+	var memory, swap Bytes
 	for _, line := range strings.Split(string(raw), "\n") {
 		fields := strings.Fields(line)
+		if len(fields) == 3 && fields[0] == "SwapTotal:" && fields[2] == "kB" {
+			if n, e := strconv.ParseInt(fields[1], 10, 64); e == nil && n > 0 {
+				swap = Bytes(n * 1024)
+			}
+		}
 		if len(fields) > 0 && fields[0] == "MemTotal:" {
 			if len(fields) != 3 || fields[2] != "kB" {
 				return Machine{}, fmt.Errorf("invalid host memory units")
@@ -66,7 +73,7 @@ func DetectLinux(read ReadFile, hostCPU float64) (Machine, error) {
 	if memory == 0 {
 		return Machine{}, fmt.Errorf("host memory missing")
 	}
-	machine := Machine{HostMemory: memory, Memory: memory, HostCPUs: hostCPU, CPUs: hostCPU, Limits: []string{"host"}}
+	machine := Machine{HostMemory: memory, Memory: memory, Swap: swap, HostCPUs: hostCPU, CPUs: hostCPU, Limits: []string{"host"}}
 	members, e := read("/proc/self/cgroup")
 	if e != nil {
 		return Machine{}, fmt.Errorf("cgroup membership unavailable")
@@ -138,6 +145,20 @@ func DetectLinux(read ReadFile, hostCPU float64) (Machine, error) {
 	}
 	return machine, nil
 }
+func swapBytes(raw string) Bytes {
+	// "total = 1024.00M  used = 0.00M  free = 1024.00M"
+	for _, field := range strings.Fields(raw) {
+		if !strings.HasSuffix(field, "M") || strings.HasPrefix(field, "=") {
+			continue
+		}
+		value := strings.TrimSuffix(strings.TrimPrefix(field, "="), "M")
+		if n, e := strconv.ParseFloat(value, 64); e == nil && n > 0 {
+			return Bytes(n * 1024 * 1024)
+		}
+	}
+	return 0
+}
+
 func unescapeMount(s string) string {
 	return strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`).Replace(s)
 }

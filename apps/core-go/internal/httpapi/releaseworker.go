@@ -18,7 +18,7 @@ func (a *App) providerTargets(ctx context.Context) ([]providers.Target, error) {
 }
 func (a *App) registerReleaseWorker(dataDir string) {
 	a.Capacity.Targets = a.providerTargets
-	a.ReleaseWorker = &releaseworker.Service{CheckBundleScan: a.Assets.CheckBundleScan, DB: a.DB, Publishing: a.Publishing, Builder: a.Build, Uploads: a.Uploads, DataDir: dataDir, Targets: a.providerTargets,
+	a.ReleaseWorker = &releaseworker.Service{DB: a.DB, Publishing: a.Publishing, Builder: a.Build, Uploads: a.Uploads, DataDir: dataDir, Targets: a.providerTargets,
 		Capacity: func(ctx context.Context, id string, targets []providers.Target, owns func() bool) (bool, error) {
 			page, e := a.Capacity.Ensure(ctx, id, false, owns)
 			return page.Allowed, e

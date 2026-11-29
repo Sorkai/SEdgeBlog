@@ -61,8 +61,6 @@ func (s *Service) RegisterRoutes(registerMux func(string, bool, func(*http.Reque
 		{"GET /api/admin/media", "media-all", 200}, {"POST /api/admin/media", "image", 201}, {"GET /api/admin/media/query", "media-query", 200},
 		{"GET /api/admin/media/groups", "groups", 200}, {"GET /api/admin/media/uploads/{id}", "image-receipt", 200}, {"POST /api/admin/media/batch", "batch", 200},
 		{"GET /api/admin/media/{id}/references", "references", 200}, {"PATCH /api/admin/media/{id}", "media-patch", 200},
-		{"POST /api/admin/assets/{id}/rescan", "rescan", 202}, {"GET /api/admin/asset-rescans/{id}", "rescan-job", 200}, {"POST /api/admin/assets/jobs/{id}/retry-scan-policy", "retry-scan-policy", 200},
-		{"GET /api/admin/scan-policy", "scan-policy", 200}, {"PATCH /api/admin/scan-policy", "scan-policy-patch", 200},
 	} {
 		register(spec.pattern, true, func(r *http.Request) (any, int, error) {
 			ctx := r.Context()
@@ -77,7 +75,7 @@ func (s *Service) RegisterRoutes(registerMux func(string, bool, func(*http.Reque
 			}
 			var raw any
 			switch spec.action {
-			case "upload", "patch", "share", "version", "transfer", "batch", "media-patch", "scan-policy-patch", "rescan", "retry-scan-policy":
+			case "upload", "patch", "share", "version", "transfer", "batch", "media-patch":
 				raw, e = readJSON(r)
 				if e != nil {
 					return nil, 0, e
@@ -156,18 +154,6 @@ func (s *Service) RegisterRoutes(registerMux func(string, bool, func(*http.Reque
 				out, e = s.MediaReferences(ctx, p, id)
 			case "media-patch":
 				out, e = s.UpdateMedia(ctx, p, id, raw)
-			case "rescan":
-				out, e = s.Rescan(ctx, p, id, raw)
-			case "rescan-job":
-				out, e = s.RescanJob(ctx, p, id)
-			case "retry-scan-policy":
-				out, e = s.RetryScanPolicy(ctx, p, id, raw)
-			case "scan-policy":
-				if e = s.authorize(ctx, p, "storage.manage"); e == nil {
-					out, e = s.ScanPolicy(ctx)
-				}
-			case "scan-policy-patch":
-				out, e = s.SetScanPolicy(ctx, p, raw)
 			}
 			return out, spec.status, e
 		})

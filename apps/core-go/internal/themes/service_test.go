@@ -15,7 +15,6 @@ import (
 
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/apierr"
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/database"
-	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/executor"
 )
 
 func themeFixture(t *testing.T) *Service {
@@ -109,10 +108,6 @@ func TestDraftConfigAndRuntimeNeverRewritePublishedSnapshot(t *testing.T) {
 		t.Fatal("runtime upgraded historical snapshot", e)
 	}
 	wantCode(t, s.AssertPublishingCompatibility(ctx, next, nil), "THEME_RUNTIME_UPGRADE_REQUIRED")
-	s.Executors = &executor.Manager{HistoricalBuildRuntimes: map[string]executor.TemplateBinding{strings.Repeat("a", 64): {ExecutorDigest: strings.Repeat("c", 64)}}}
-	if e = s.AssertPublishingCompatibility(ctx, next, nil); e != nil {
-		t.Fatal("registered historical build runtime rejected", e)
-	}
 	currentPreview, e := s.Freeze(ctx, digest, &revision)
 	if e != nil || text(currentPreview, "runtimeDigest") != s.RuntimeDigest {
 		t.Fatal("new theme preview did not freeze current runtime", e)

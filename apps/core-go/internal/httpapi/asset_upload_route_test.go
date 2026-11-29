@@ -93,11 +93,7 @@ func TestAssetNestedRoutesReceiveResumeCompleteAndRescan(t *testing.T) {
 	}
 	sourceID := complete["sourceId"].(string)
 	call("GET", "/api/admin/assets/jobs/"+complete["jobId"].(string), nil, nil, true, 200)
-	detail := call("GET", "/api/admin/assets/"+sourceID, nil, nil, true, 200)
-	scanPolicy := call("GET", "/api/admin/scan-policy", nil, nil, true, 200)
-	enabled := call("PATCH", "/api/admin/scan-policy", map[string]any{"operationId": database.MustID(), "baseRevision": scanPolicy["revision"], "enabled": true}, nil, true, 200)
-	rescan := call("POST", "/api/admin/assets/"+sourceID+"/rescan", map[string]any{"operationId": database.MustID(), "baseRevision": detail["revision"], "basePolicyRevision": enabled["revision"]}, nil, true, 202)
-	call("GET", "/api/admin/asset-rescans/"+rescan["id"].(string), nil, nil, true, 200)
+	call("GET", "/api/admin/assets/"+sourceID, nil, nil, true, 200)
 	call("GET", "/api/admin/media/"+sourceID+"/references", nil, nil, true, 404)
 	call("GET", "/api/admin/assets/uploads/"+id+"/nonexistent", nil, nil, true, 403)
 }

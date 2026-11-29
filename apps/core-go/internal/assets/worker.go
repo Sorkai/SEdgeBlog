@@ -48,8 +48,6 @@ func (s *Service) RunJob(ctx context.Context, id string) (worked bool, err error
 			if r.String("state") == "uploading" {
 				state = "unknown"
 				message = "上传已中断，请先核对远端结果"
-			} else if r.String("state") == "scanning" {
-				state = "scanning"
 			}
 			if e = s.setJobState(ctx, r.String("id"), state, message, 0); e != nil {
 				return e
@@ -166,9 +164,6 @@ func (s *Service) RunJob(ctx context.Context, id string) (worked bool, err error
 		if files == nil {
 			return nil
 		}
-		if e = s.ensureDeliveryScan(runCtx, job, original, guard); e != nil {
-			return e
-		}
 		b, e := s.Binding(runCtx, "version", job.String("version_id"))
 		if e != nil {
 			return e
@@ -181,9 +176,6 @@ func (s *Service) RunJob(ctx context.Context, id string) (worked bool, err error
 			return fail(503, "EXECUTOR_UNAVAILABLE", "此任务的执行服务尚未配置")
 		}
 		for _, file := range files {
-			if e = s.checkDeliveryScan(runCtx, job); e != nil {
-				return e
-			}
 			if e = guard(runCtx); e != nil {
 				return e
 			}
@@ -252,9 +244,6 @@ func (s *Service) RunJob(ctx context.Context, id string) (worked bool, err error
 				_, e := s.DB.Exec(runCtx, "UPDATE asset_files SET checkpoint=? WHERE id=?", string(raw), file["id"])
 				return e
 			}
-			if e = s.checkDeliveryScan(runCtx, job); e != nil {
-				return e
-			}
 			delivered, e := s.options.DeliverObject(runCtx, DeliveryRequest{AssetJobID: job.String("id"), FileID: file.String("id"), Binding: b, ObjectKey: file.String("object_key"), URL: file.String("url"), SourcePath: local, Expected: expected, Checkpoint: json.RawMessage(file.String("checkpoint")), ReconcileOnly: job.String("action") == "reconcile", VerifyDelivery: source.String("kind") != "image", Download: source.String("kind") == "pdf"}, saveCheckpoint)
 			if e != nil {
 				return e
@@ -277,9 +266,6 @@ func (s *Service) RunJob(ctx context.Context, id string) (worked bool, err error
 		}
 		return s.DB.Tx(runCtx, func(ctx context.Context) error {
 			if e := guard(ctx); e != nil {
-				return e
-			}
-			if e := s.checkDeliveryScan(ctx, job); e != nil {
 				return e
 			}
 			actor, e := s.jobActor(ctx, job)
@@ -360,12 +346,6 @@ func (s *Service) RunJob(ctx context.Context, id string) (worked bool, err error
 		} else if r, _ := utf8.DecodeRuneInString(workErr.Error()); r >= 0x4e00 && r <= 0x9fff {
 			message = workErr.Error()
 		}
-		if public != nil && public.ErrorCode() == "ASSET_SCAN_REQUIRED" {
-			state = "processing"
-		}
-		if public != nil && public.ErrorCode() == "ASSET_SCAN_UNAVAILABLE" {
-			state = "scanning"
-		}
 		if e := s.setJobState(background, job.String("id"), state, message, 0); e != nil {
 			err = e
 		}
@@ -386,9 +366,6 @@ func (s *Service) prepareFiles(ctx context.Context, job, source database.Row, or
 	transfer, e := s.DB.One(ctx, "SELECT source_version_id FROM asset_transfers WHERE version_id=?", job["version_id"])
 	if e != nil {
 		return nil, e
-	}
-	if source.String("scan_state") == "rejected" && (len(files) > 0 || transfer != nil) {
-		return nil, fail(422, "ASSET_SCAN_REJECTED", "附件未通过检查，请移除文件并使用可信来源重新导出")
 	}
 	if transfer != nil {
 		originals, e := s.DB.Query(ctx, "SELECT * FROM asset_files WHERE version_id=? AND remote_verified=1 ORDER BY role", transfer["source_version_id"])
@@ -513,7 +490,7 @@ func (s *Service) prepareFiles(ctx context.Context, job, source database.Row, or
 					return e
 				}
 			}
-			if _, e := s.DB.Exec(ctx, "UPDATE asset_sources SET width=COALESCE(width,?),height=COALESCE(height,?),animated=?,scan_state='not-required' WHERE id=?", result.Width, result.Height, result.Animated, source["id"]); e != nil {
+			if _, e := s.DB.Exec(ctx, "UPDATE asset_sources SET width=COALESCE(width,?),height=COALESCE(height,?),animated=? WHERE id=?", result.Width, result.Height, result.Animated, source["id"]); e != nil {
 				return e
 			}
 			return s.setJobState(ctx, job.String("id"), "processing", nil, 55)
@@ -522,11 +499,7 @@ func (s *Service) prepareFiles(ctx context.Context, job, source database.Row, or
 			return nil, e
 		}
 	} else {
-		policy, e := s.scanBinding(ctx, "version", job.String("version_id"))
-		if e != nil {
-			return nil, e
-		}
-		path, e := s.execute(ctx, job, "inspect", protocol.InspectRequest{SchemaVersion: 1, Kind: source.String("kind"), ScanPolicyRevision: policy.Revision}, original, guard)
+		path, e := s.execute(ctx, job, "inspect", protocol.InspectRequest{SchemaVersion: 1, Kind: source.String("kind")}, original, guard)
 		if e != nil {
 			return nil, e
 		}

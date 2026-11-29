@@ -94,14 +94,7 @@ func (s *Service) Get(ctx context.Context, p *security.Principal, id string) (ma
 	if len(versions) > 0 {
 		state = versions[0].(map[string]any)["state"].(string)
 	}
-	merge(out, map[string]any{"id": source["id"], "kind": source["kind"], "name": source["name"], "mime": source["mime"], "size": source["size"], "alt": source["alt"], "group": source["group_name"], "width": source["width"], "height": source["height"], "animated": source.Bool("animated"), "playable": source.Bool("playable"), "scanState": source["scan_state"], "archived": source.Bool("archived"), "shared": source.Bool("shared"), "revision": source["revision"], "createdAt": source["created_at"], "legacy": false, "canEdit": p.Role == "owner" || p.Role == "admin" || source.String("account_id") == p.AccountID, "state": state, "url": original, "originalUrl": original, "posterUrl": poster, "versions": versions})
-	if p.Role == "owner" {
-		rescan, e := s.DB.One(ctx, "SELECT id FROM asset_rescan_jobs WHERE source_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1", id)
-		if e != nil {
-			return nil, e
-		}
-		out["rescanJobId"] = rescan["id"]
-	}
+	merge(out, map[string]any{"id": source["id"], "kind": source["kind"], "name": source["name"], "mime": source["mime"], "size": source["size"], "alt": source["alt"], "group": source["group_name"], "width": source["width"], "height": source["height"], "animated": source.Bool("animated"), "playable": source.Bool("playable"), "archived": source.Bool("archived"), "shared": source.Bool("shared"), "revision": source["revision"], "createdAt": source["created_at"], "legacy": false, "canEdit": p.Role == "owner" || p.Role == "admin" || source.String("account_id") == p.AccountID, "state": state, "url": original, "originalUrl": original, "posterUrl": poster, "versions": versions})
 	return out, nil
 }
 func (s *Service) UploadReceipt(ctx context.Context, p *security.Principal, id string) (map[string]any, error) {
@@ -208,7 +201,7 @@ func (s *Service) List(ctx context.Context, p *security.Principal, input map[str
 				if mapped[m["id"].(string)] {
 					continue
 				}
-				items = append(items, map[string]any{"id": m["id"], "kind": "image", "name": m["name"], "mime": m["mime"], "size": m["size"], "alt": m["alt"], "group": m["group"], "width": nil, "height": nil, "animated": m["mime"] == "image/gif", "playable": false, "scanState": "not-required", "archived": m["archivedAt"] != nil, "shared": false, "revision": m["revision"], "createdAt": m["createdAt"], "legacy": true, "canEdit": false, "state": "ready", "url": m["url"], "originalUrl": m["originalUrl"], "posterUrl": nil, "versions": []any{}})
+				items = append(items, map[string]any{"id": m["id"], "kind": "image", "name": m["name"], "mime": m["mime"], "size": m["size"], "alt": m["alt"], "group": m["group"], "width": nil, "height": nil, "animated": m["mime"] == "image/gif", "playable": false, "archived": m["archivedAt"] != nil, "shared": false, "revision": m["revision"], "createdAt": m["createdAt"], "legacy": true, "canEdit": false, "state": "ready", "url": m["url"], "originalUrl": m["originalUrl"], "posterUrl": nil, "versions": []any{}})
 			}
 			if n >= legacy["totalPages"].(int64) {
 				break

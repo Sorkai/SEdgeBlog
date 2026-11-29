@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/database"
@@ -19,7 +18,7 @@ func renderFixture(t *testing.T) *Service {
 		t.Fatal(e)
 	}
 	t.Cleanup(func() { db.Close() })
-	return &Service{DB: db, Root: t.TempDir(), Executors: &executor.Manager{DB: db, Root: t.TempDir(), Bindings: map[string]executor.TemplateBinding{"render": {ExecutorDigest: strings.Repeat("a", 64)}}}}
+	return &Service{DB: db, Root: t.TempDir(), Executors: executor.New(db, executor.Options{Root: t.TempDir()})}
 }
 func TestRetryOnlyTerminalFailurePreservesReceipt(t *testing.T) {
 	for _, state := range []string{"failed", "cancelled", "queued", "running", "unknown", "accepted", "released"} {
@@ -33,7 +32,7 @@ func TestRetryOnlyTerminalFailurePreservesReceipt(t *testing.T) {
 				t.Fatal(e)
 			}
 			os.WriteFile(filepath.Join(directory, "input"), []byte("frozen input"), 0600)
-			_, e := s.DB.Exec(ctx, `INSERT INTO go_executor_tasks(id,kind,input_path,input_digest,executor_digest,resource_revision,instance_id,epoch,attempt,fence,execution_key,state,created_at,updated_at) VALUES(?,'render',?,'digest','executor','revision','instance','epoch',1,1,'key',?,?,?)`, id, filepath.Join(directory, "input"), state, database.Now(), database.Now())
+			_, e := s.DB.Exec(ctx, `INSERT INTO go_executor_tasks(id,kind,input_path,input_digest,state,created_at,updated_at) VALUES(?,'render',?,'digest',?,?,?)`, id, filepath.Join(directory, "input"), state, database.Now(), database.Now())
 			if e != nil {
 				t.Fatal(e)
 			}

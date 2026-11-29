@@ -277,7 +277,7 @@ func (s *Store) readRevision(revision string) (Settings, error) {
 	if _, err = validateSettings(settings); err != nil {
 		return settings, err
 	}
-	config, err := resources.Resolve(resourceRaw, nil, false)
+	config, err := resources.Resolve(resourceRaw, nil)
 	if err != nil {
 		return settings, err
 	}
@@ -429,7 +429,7 @@ func preparationFiles(receipt preparationReceipt) (map[string][]byte, error) {
 		return fail()
 	}
 	resourceRaw := []byte(receipt.Files["resources.yaml"])
-	config, err := resources.Resolve(resourceRaw, nil, false)
+	config, err := resources.Resolve(resourceRaw, nil)
 	if err != nil || config.Profile != settings.Profile || revisionFor(settings, resourceRaw) != st.Revision {
 		return fail()
 	}
@@ -689,7 +689,7 @@ func (s *Store) writeRevision(settings Settings, config resources.Config) (strin
 	if err != nil {
 		return "", err
 	}
-	if _, err = resources.Resolve(raw, nil, false); err != nil {
+	if _, err = resources.Resolve(raw, nil); err != nil {
 		return "", err
 	}
 	revision := revisionFor(settings, raw)
@@ -844,7 +844,7 @@ func validateSettings(settings Settings) (resources.Config, error) {
 			return fail()
 		}
 	}
-	proposal, err := resources.Propose(settings.Profile, nil, resources.Reservation{}, false)
+	proposal, err := resources.Propose(settings.Profile, nil, resources.Reservation{})
 	if err != nil {
 		return resources.Config{}, err
 	}

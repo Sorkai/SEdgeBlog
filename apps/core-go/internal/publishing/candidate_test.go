@@ -26,7 +26,7 @@ func candidateFixture(t *testing.T) (*CandidateService, *security.Principal, *Ca
 	builds := 0
 	c := &CandidateService{Publishing: s, DataDir: t.TempDir(), Targets: func(context.Context) ([]providers.Target, error) {
 		return []providers.Target{{ID: "test", Provider: "cloudflare-pages", ProjectName: "isolated", Environment: "preview"}}, nil
-	}, CheckBundleScan: func(context.Context, Object) error { return nil }, CapacityFingerprint: func(context.Context, Object, *build.Artifact, []providers.Target) (string, error) {
+	}, CapacityFingerprint: func(context.Context, Object, *build.Artifact, []providers.Target) (string, error) {
 		return strings.Repeat("a", 64), nil
 	}}
 	c.Build = func(ctx context.Context, bundle Object, path string) (*build.Artifact, error) {

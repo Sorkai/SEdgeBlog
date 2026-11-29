@@ -58,13 +58,11 @@ func (a *App) registerServices() error {
 		storageOptions.AssetRoot = filepath.Join(dataDir, "assets")
 	}
 	a.Storage = storage.New(a.DB, a.Security, storageOptions)
-	if !a.options.SkipInitialization {
-		if e := a.Storage.Initialize(context.Background()); e != nil {
-			return e
-		}
-		if e := a.Extensions.Ensure(context.Background()); e != nil {
-			return e
-		}
+	if e := a.Storage.Initialize(context.Background()); e != nil {
+		return e
+	}
+	if e := a.Extensions.Ensure(context.Background()); e != nil {
+		return e
 	}
 	assetOptions := a.options.Assets
 	assetOptions.Executors = a.options.Executors
@@ -77,14 +75,10 @@ func (a *App) registerServices() error {
 			if a.options.Executors == nil {
 				return false
 			}
-			_, ok := a.options.Executors.Bindings[kind]
-			return ok
+			return a.options.Executors.Available(kind)
 		}
 	}
-	a.Uploads = &uploads.Service{DB: a.DB, Executors: a.options.Executors, Root: filepath.Join(dataDir, "upload-inputs"), Keyring: storageOptions.Keyring, Policies: a.options.UploadPolicies}
-	if a.options.Executors != nil {
-		a.options.Executors.ResolveUploadSecrets = a.Uploads.ResolveSecrets
-	}
+	a.Uploads = &uploads.Service{DB: a.DB, Root: filepath.Join(dataDir, "upload-inputs"), Keyring: storageOptions.Keyring, PrivateCIDRs: storageOptions.PrivateCIDRs}
 	if assetOptions.DeliverObject == nil {
 		assetOptions.DeliverObject = a.Uploads.AssetDelivery(a.Storage)
 	}

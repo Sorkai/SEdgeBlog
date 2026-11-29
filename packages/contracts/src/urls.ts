@@ -4,6 +4,10 @@ export function isPublicHttpUrl(value: string): boolean {
     return false;
   try {
     const url = new URL(value);
+    // WHATWG accepts a bare `xn--` label, but it is not decodable punycode and
+    // the Go core rejects it. Keep both implementations on the same answer.
+    if (url.hostname.split('.').some((label) => label.toLowerCase() === 'xn--'))
+      return false;
     return (
       ['http:', 'https:'].includes(url.protocol) &&
       !!url.hostname &&

@@ -76,12 +76,7 @@ func (s *Service) Worker(ctx context.Context, onError func(error)) {
 				continue
 			}
 		}
-		rescanned, re := s.RunRescan(ctx, "")
-		if re != nil && onError != nil {
-			onError(re)
-		}
 		worked, e := s.RunJob(ctx, "")
-		worked = worked || rescanned
 		if e != nil && onError != nil {
 			onError(e)
 		}

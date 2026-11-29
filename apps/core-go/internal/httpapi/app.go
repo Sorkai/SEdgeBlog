@@ -42,8 +42,8 @@ import (
 )
 
 type Options struct {
-	SkipInitialization                                       bool
 	Updates                                                  UpdateOptions
+	InternalToken                                            string
 	MaxRequests                                              int
 	RequestTimeout                                           time.Duration
 	ReadHeaderTimeout                                        time.Duration
@@ -63,7 +63,6 @@ type Options struct {
 	Storage                                                  storage.Options
 	Assets                                                   assets.Options
 	Operations                                               operations.Options
-	UploadPolicies                                           map[string][]string
 }
 type App struct {
 	themeUpdateMu      sync.Mutex
@@ -120,7 +119,6 @@ func New(db *database.Store, options Options) (*App, error) {
 	if options.MaxRequests < 1 || options.RequestTimeout < time.Millisecond || options.ReadHeaderTimeout < time.Millisecond {
 		return nil, errors.New("invalid HTTP resource bounds")
 	}
-	options.Security.SkipInitialization = options.SkipInitialization
 	mux := http.NewServeMux()
 	sec, e := security.Register(mux, db, options.Security)
 	if e != nil {
@@ -129,7 +127,9 @@ func New(db *database.Store, options Options) (*App, error) {
 	a := &App{requestSlots: make(chan struct{}, options.MaxRequests), DB: db, Security: sec, Content: &content.Service{DB: db, Parse: contracts.ParseObject}, mux: mux, router: chi.NewRouter(), options: options}
 	mux.Handle("/", a.router)
 	a.Interactions = &interactions.Service{DB: db, Content: a.Content}
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, map[string]string{"status": "ok"}) })
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]string{"status": "ok", "version": a.options.Updates.Version})
+	})
 	a.registerContent()
 	a.registerPreview()
 	a.registerMetrics()
@@ -140,8 +140,8 @@ func New(db *database.Store, options Options) (*App, error) {
 		return nil, e
 	}
 	a.registerUpdates()
+	a.registerInternalBackup()
 	a.registerAgents()
-	a.registerUpdateControl()
 	return a, nil
 }
 

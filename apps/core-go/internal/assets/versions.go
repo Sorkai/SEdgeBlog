@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"sort"
-	"strings"
 
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/contracts"
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/cryptox"
@@ -16,7 +15,7 @@ import (
 func bindingObject(b storage.Binding) cryptox.OrderedObject {
 	return cryptox.OrderedObject{{Name: "policyId", Value: b.PolicyID}, {Name: "policyRevision", Value: b.PolicyRevision}, {Name: "driver", Value: b.Driver}, {Name: "identity", Value: b.Identity}}
 }
-func (s *Service) enqueueVersion(ctx context.Context, p *security.Principal, source database.Row, recipe any, b storage.Binding, policy ScanPolicy) (map[string]any, error) {
+func (s *Service) enqueueVersion(ctx context.Context, p *security.Principal, source database.Row, recipe any, b storage.Binding) (map[string]any, error) {
 	if e := s.Storage.AuthorizeBinding(ctx, p, b, "", false); e != nil {
 		return nil, e
 	}
@@ -88,9 +87,6 @@ func (s *Service) enqueueVersion(ctx context.Context, p *security.Principal, sou
 	if e = s.bindStorage(ctx, "version", version, b); e != nil {
 		return nil, e
 	}
-	if e = s.bindScan(ctx, "version", version, policy.Revision); e != nil {
-		return nil, e
-	}
 	return map[string]any{"versionId": version, "jobId": job}, nil
 }
 func (s *Service) request(ctx context.Context, p *security.Principal, op string, value any, execute func(context.Context) (any, error)) (out any, err error) {
@@ -155,11 +151,7 @@ func (s *Service) CreateVersion(ctx context.Context, p *security.Principal, id s
 		if e != nil {
 			return nil, e
 		}
-		policy, e := s.ScanPolicy(ctx)
-		if e != nil {
-			return nil, e
-		}
-		return s.enqueueVersion(ctx, p, source, contracts.Get(o, "recipe"), b, policy)
+		return s.enqueueVersion(ctx, p, source, contracts.Get(o, "recipe"), b)
 	})
 }
 func (s *Service) TransferVersion(ctx context.Context, p *security.Principal, id, version string, raw any) (any, error) {
@@ -221,13 +213,6 @@ func (s *Service) TransferVersion(ctx context.Context, p *security.Principal, id
 			return nil, e
 		}
 		if e = s.bindStorage(ctx, "version", next, binding); e != nil {
-			return nil, e
-		}
-		policy, e := s.scanBinding(ctx, "version", version)
-		if e != nil {
-			return nil, e
-		}
-		if e = s.bindScan(ctx, "version", next, policy.Revision); e != nil {
 			return nil, e
 		}
 		if _, e = s.DB.Exec(ctx, "INSERT INTO asset_transfers VALUES(?,?)", next, version); e != nil {
@@ -353,7 +338,7 @@ func (s *Service) Job(ctx context.Context, p *security.Principal, id string) (ma
 		return nil, e
 	}
 	state := row.String("state")
-	return map[string]any{"id": row["id"], "sourceId": row["source_id"], "versionId": row["version_id"], "state": state, "progress": row["progress"], "attempts": row["attempts"], "createdAt": row["created_at"], "error": row["error"], "canRetry": (state == "failed" || state == "scanning") && row["lease_owner"] == nil, "canReconcile": state == "unknown"}, nil
+	return map[string]any{"id": row["id"], "sourceId": row["source_id"], "versionId": row["version_id"], "state": state, "progress": row["progress"], "attempts": row["attempts"], "createdAt": row["created_at"], "error": row["error"], "canRetry": state == "failed" && row["lease_owner"] == nil, "canReconcile": state == "unknown"}, nil
 }
 func (s *Service) RetryJob(ctx context.Context, p *security.Principal, id string, reconcile bool) (out map[string]any, err error) {
 	err = s.DB.Tx(ctx, func(ctx context.Context) error {
@@ -399,9 +384,6 @@ func (s *Service) RetryJob(ctx context.Context, p *security.Principal, id string
 func (s *Service) SourceDownload(ctx context.Context, p *security.Principal, id string) (path, name string, size int64, err error) {
 	source, e := s.AuthorizeAsset(ctx, p, id, true)
 	if e != nil {
-		return "", "", 0, e
-	}
-	if e = s.checkSourceScan(ctx, id); e != nil {
 		return "", "", 0, e
 	}
 	path, e = s.path(source.String("path"))
@@ -462,7 +444,6 @@ func (s *Service) jobActor(ctx context.Context, row database.Row) (*security.Pri
 	}
 	return p, nil
 }
-func isLegacyProcessor(version string) bool { return strings.HasPrefix(version, "sharp-") }
 
 func (s *Service) setJobState(ctx context.Context, id, state string, message any, progress int64) error {
 	return s.DB.Tx(ctx, func(ctx context.Context) error { return s.setJobStateIn(ctx, id, state, message, progress) })

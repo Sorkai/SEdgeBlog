@@ -14,7 +14,7 @@ import (
 
 func (s *Service) MediaManifest(ctx context.Context) (map[string]any, error) {
 	images, attachments := []any{}, []any{}
-	rows, e := s.DB.Query(ctx, "SELECT v.*,s.kind,s.playable,s.animated,s.poster_media_id FROM asset_versions v JOIN asset_sources s ON s.id=v.source_id WHERE v.state='ready' AND s.scan_state!='rejected'")
+	rows, e := s.DB.Query(ctx, "SELECT v.*,s.kind,s.playable,s.animated,s.poster_media_id FROM asset_versions v JOIN asset_sources s ON s.id=v.source_id WHERE v.state='ready'")
 	if e != nil {
 		return nil, e
 	}
@@ -126,19 +126,6 @@ func (s *Service) FreezeBundleMedia(ctx context.Context, bundle cryptox.OrderedO
 	structured(contracts.Get(bundle, "settings"))
 	structured(contracts.Get(contracts.Get(bundle, "theme"), "options"))
 	structured(contracts.Get(bundle, "extensions"))
-	forbidden, e := s.DB.Query(ctx, "SELECT f.url FROM asset_files f JOIN asset_versions v ON v.id=f.version_id JOIN asset_sources s ON s.id=v.source_id WHERE s.scan_state='rejected' AND f.url IS NOT NULL")
-	if e != nil {
-		return nil, e
-	}
-	normalized := map[string]bool{}
-	for ref := range urls {
-		normalized[scanReference(ref, site)] = true
-	}
-	for _, file := range forbidden {
-		if normalized[scanReference(file.String("url"), site)] {
-			return nil, fail(422, "ASSET_SCAN_REJECTED", "内容引用的附件未通过检查，请移除该附件或使用可信来源重新导出")
-		}
-	}
 	all, e := s.MediaManifest(ctx)
 	if e != nil {
 		return nil, e
@@ -163,7 +150,7 @@ func (s *Service) FreezeBundleMedia(ctx context.Context, bundle cryptox.OrderedO
 			}
 			matched := false
 			for _, u := range candidates {
-				if urls[mediaReference(u, site)] || normalized[scanReference(u, site)] {
+				if urls[mediaReference(u, site)] {
 					matched = true
 				}
 			}
@@ -235,21 +222,7 @@ func (s *Service) FreezeBundleMedia(ctx context.Context, bundle cryptox.OrderedO
 			out[i].Value = orderedMedia(out[i].Value)
 		}
 	}
-	if e := s.CheckBundleScan(ctx, out); e != nil {
-		return nil, e
-	}
 	return out, nil
-}
-func scanReference(value, site string) string {
-	ref := mediaReference(value, site)
-	u, e := url.Parse(ref)
-	if e != nil {
-		return ref
-	}
-	u.RawQuery = ""
-	u.Fragment = ""
-	u.Host = strings.ToLower(u.Host)
-	return u.String()
 }
 func orderedMedia(value any) any {
 	switch v := value.(type) {

@@ -18,7 +18,6 @@ export const AssetStateSchema = z.enum([
   'receiving',
   'validating',
   'processing',
-  'scanning',
   'uploading',
   'ready',
   'failed',
@@ -120,8 +119,6 @@ export interface AssetItem {
   animated: boolean;
   playable: boolean;
   state: AssetState;
-  scanState: AssetScanState;
-  rescanJobId?: string | null;
   archived: boolean;
   shared: boolean;
   revision: number;
@@ -171,7 +168,6 @@ export interface AssetPage {
   capabilities: {
     images: boolean;
     attachments: boolean;
-    scannerConfigured: boolean;
     probeConfigured: boolean;
     avif: boolean;
   };
@@ -207,18 +203,6 @@ export interface AssetMediaManifest {
   }[];
 }
 
-/** Persisted owner policy is separate from resource presets and upload inputs. */
-export const ScanPolicyInputSchema = z.object({
-  operationId: z.uuid(),
-  baseRevision: z.number().int().positive(),
-  enabled: z.boolean(),
-}).strict();
-export interface ScanPolicy {
-  revision: number;
-  enabled: boolean;
-  updatedAt: string;
-}
-export type AssetScanState = 'pending' | 'clean' | 'rejected' | 'unavailable' | 'not-required' | 'skipped-policy';
 export const AssetTransferInputSchema = z.object({
   operationId: z.uuid(),
   storagePolicyId: z.string().min(1).max(100),
@@ -226,14 +210,4 @@ export const AssetTransferInputSchema = z.object({
 export const AssetShareInputSchema = z.object({
   baseRevision: z.number().int().positive(),
   shared: z.boolean(),
-}).strict();
-export const AssetRescanInputSchema = z.object({
-  operationId: z.uuid(),
-  baseRevision: z.number().int().positive(),
-  basePolicyRevision: z.number().int().positive(),
-}).strict();
-export const AssetScanRetryInputSchema = z.object({
-  operationId: z.uuid(),
-  baseRevision: z.number().int().positive(),
-  basePolicyRevision: z.number().int().positive(),
 }).strict();

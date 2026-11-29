@@ -171,51 +171,6 @@ func TestRejectDriftedExistingSchema(t *testing.T) {
 	}
 }
 
-func TestScanPolicyFreshOffExistingOnAndPersistedChoiceWins(t *testing.T) {
-	ctx := context.Background()
-	fresh := testStore(t)
-	row, e := fresh.One(ctx, "SELECT enabled FROM scan_policy_revisions WHERE revision=(SELECT revision FROM scan_policy_state WHERE id=1)")
-	if e != nil || row.Bool("enabled") {
-		t.Fatal("new instance scanning is not off")
-	}
-	p := filepath.Join(t.TempDir(), "node.sqlite")
-	raw, e := sql.Open("sqlite3", p)
-	if e != nil {
-		t.Fatal(e)
-	}
-	if _, e = raw.Exec(schemaSQL); e != nil {
-		t.Fatal(e)
-	}
-	raw.Close()
-	migrated, e := Open(p, Options{})
-	if e != nil {
-		t.Fatal(e)
-	}
-	row, e = migrated.One(ctx, "SELECT enabled FROM scan_policy_revisions WHERE revision=1")
-	if e != nil || !row.Bool("enabled") {
-		t.Fatal("existing Node scanning silently disabled")
-	}
-	if e = migrated.Tx(ctx, func(ctx context.Context) error {
-		if _, e := migrated.Exec(ctx, "INSERT INTO scan_policy_revisions VALUES(2,0,NULL,?)", Now()); e != nil {
-			return e
-		}
-		_, e := migrated.Exec(ctx, "UPDATE scan_policy_state SET revision=2 WHERE id=1")
-		return e
-	}); e != nil {
-		t.Fatal(e)
-	}
-	migrated.Close()
-	migrated, e = Open(p, Options{})
-	if e != nil {
-		t.Fatal(e)
-	}
-	defer migrated.Close()
-	row, e = migrated.One(ctx, "SELECT enabled FROM scan_policy_revisions WHERE revision=(SELECT revision FROM scan_policy_state WHERE id=1)")
-	if e != nil || row.Bool("enabled") {
-		t.Fatal("restart reset explicit policy")
-	}
-}
-
 func TestOptionalTelemetryDoesNotWaitBehindBusinessWriter(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()

@@ -137,7 +137,7 @@ func (s *Service) RetryRelease(ctx context.Context, actor *security.Principal, i
 			return e
 		}
 		// Consumer-approved new transfer keys retain every prior execution receipt.
-		if _, e = s.DB.Exec(ctx, "DELETE FROM go_upload_tasks WHERE task_key LIKE ? AND executor_task_id IN (SELECT id FROM go_executor_tasks WHERE state IN ('accepted','failed','cancelled','released'))", "provider:"+id+":%"); e != nil {
+		if _, e = s.DB.Exec(ctx, "DELETE FROM go_upload_tasks WHERE task_key LIKE ?", "provider:"+id+":%"); e != nil {
 			return e
 		}
 		auditID, e := database.NewID()

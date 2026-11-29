@@ -314,3 +314,16 @@ func merge(out map[string]any, values map[string]any) {
 		out[k] = v
 	}
 }
+
+// Capabilities reports which local processors are usable. It reads the local
+// runtime state only: there is no remote executor whose advertisement could
+// change between the browser's page load and the upload.
+func (s *Service) Capabilities(context.Context) (map[string]any, error) {
+	inspect := s.available("inspect")
+	return map[string]any{
+		"images":          s.available("media") && s.options.ImageProcessorVersion != "",
+		"attachments":     inspect,
+		"probeConfigured": inspect,
+		"avif":            s.options.AVIF,
+	}, nil
+}

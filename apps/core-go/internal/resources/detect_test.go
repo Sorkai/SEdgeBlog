@@ -24,8 +24,8 @@ func TestCgroupV2AncestorQuotaAndCPUSet(t *testing.T) {
 	if m.Memory != 6144*MiB || m.CPUs != 2 || m.HostMemory != 32768*MiB || m.HostCPUs != 16 {
 		t.Fatal(m)
 	}
-	proposal, e := Propose("auto", &m, Reservation{}, false)
-	if e != nil || proposal.Config.Profile != "compact" {
+	proposal, e := Propose("auto", &m, Reservation{})
+	if e != nil || proposal.Config.Profile != "standard" {
 		t.Fatal(proposal.Config.Profile, e)
 	}
 	values["/sys/fs/cgroup/tenant/worker/cpu.max"] = "50000 100000"
@@ -33,8 +33,12 @@ func TestCgroupV2AncestorQuotaAndCPUSet(t *testing.T) {
 	if e != nil || m.CPUs != 0.5 {
 		t.Fatal(m, e)
 	}
-	if _, e = Propose("auto", &m, Reservation{}, false); e == nil {
-		t.Fatal("sub-core cgroup proposed full host resources")
+	small, e := Propose("auto", &m, Reservation{})
+	if e != nil || small.Config.Profile != "compact" {
+		t.Fatal("small host did not fall back to the lowest profile", e)
+	}
+	if len(Advisories(small.Config, m)) == 0 {
+		t.Fatal("undersized host produced no warning")
 	}
 }
 func TestCgroupV1QuotaMemoryAndNamespacedMount(t *testing.T) {

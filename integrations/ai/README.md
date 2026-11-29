@@ -56,7 +56,6 @@ sedge ai --config ./profile.json upload ./picture.png --operation-id <uuid> --st
 
 同一站点的 HTTP 与 MCP 请求共用持久额度：每个授权每分钟 1200 次、每个账号每分钟 2400 次。收到 HTTP 429 时按 `Retry-After` 等待，不换授权绕过。
 
-系统与主题更新使用 [`sedge-update`](skills/sedge-update/SKILL.md)。先在后台为该连接明确授权来源、版本类别、渠道及流量预算，再检查、下载和准备计划；安装、来源变更与修复仍需本人批准。操作中保留原回执，核心停止响应时由适配 CLI 使用私有进度句柄续查。服务器接管与恢复步骤见[更新指南](../../docs/online-update-guide.md)。
 
 ## 维护分发包
 

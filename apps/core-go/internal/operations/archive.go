@@ -684,12 +684,11 @@ func (s *Service) restoreState(ctx context.Context, db *database.Store, stage, d
 		if e := (&Service{DB: db}).ResetAfterRestore(ctx); e != nil {
 			return e
 		}
-		epoch, e := database.NewID()
-		if e != nil {
-			return e
-		}
 		now := database.Now()
-		if _, e = db.Exec(ctx, "DELETE FROM theme_preview_sessions; DELETE FROM theme_preview_tickets; UPDATE theme_previews SET state='expired',artifact_dir=NULL,error='恢复后请重新生成预览'; DELETE FROM worker_lock; UPDATE jobs SET state='queued',lease_owner=NULL,lease_until=NULL WHERE state='running'; UPDATE deployments SET state='unknown',error='恢复后需要核对远端结果' WHERE state IN ('uploading','verifying'); UPDATE search_submissions SET state='queued',updated_at=? WHERE state='sending'; DELETE FROM backups; DELETE FROM scan_policy_operations; UPDATE asset_rescan_jobs SET state='cancelled',lease_owner=NULL,lease_until=NULL,execution_job_id=NULL,error='恢复后请重新创建补扫任务' WHERE state IN ('queued','scanning'); DELETE FROM asset_executor_jobs; DELETE FROM go_artifact_builds; DELETE FROM go_upload_tasks; DELETE FROM go_render_cache; DELETE FROM go_executor_disposals; UPDATE go_executor_tasks SET state='released',acknowledged=1,error_code='RESTORE_EPOCH_CHANGED',updated_at=?; UPDATE go_execution_state SET epoch=? WHERE id=1;", now, now, epoch); e != nil {
+		// A restored file is a new instance identity: every in-flight local task
+		// belongs to the previous process and must be retried, never reported as
+		// accepted. There is no remote worker to reconcile with any more.
+		if _, e = db.Exec(ctx, "DELETE FROM theme_preview_sessions; DELETE FROM theme_preview_tickets; UPDATE theme_previews SET state='expired',artifact_dir=NULL,error='恢复后请重新生成预览'; DELETE FROM worker_lock; UPDATE jobs SET state='queued',lease_owner=NULL,lease_until=NULL WHERE state='running'; UPDATE deployments SET state='unknown',error='恢复后需要核对远端结果' WHERE state IN ('uploading','verifying'); UPDATE search_submissions SET state='queued',updated_at=? WHERE state='sending'; DELETE FROM backups; DELETE FROM asset_executor_jobs; DELETE FROM go_artifact_builds; DELETE FROM go_upload_tasks; DELETE FROM go_render_cache; UPDATE go_executor_tasks SET state='failed',error_code='RESTORED',output_path='',updated_at=? WHERE state IN ('queued','running','accepted');", now, now); e != nil {
 			return e
 		}
 		rows, e := db.Query(ctx, "SELECT id FROM releases WHERE artifact_dir IS NOT NULL")

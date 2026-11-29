@@ -34,7 +34,7 @@ type outputHeader struct {
 	Size          int64  `json:"size"`
 	SHA256        string `json:"sha256"`
 }
-type RunOptions struct{ WorkRoot, FFprobe, Clamscan, ScanDatabase string }
+type RunOptions struct{ WorkRoot, FFprobe string }
 
 func Run(ctx context.Context, input io.Reader, output io.Writer, options RunOptions) error {
 	if options.WorkRoot == "" {
@@ -87,27 +87,13 @@ func Run(ctx context.Context, input io.Reader, output io.Writer, options RunOpti
 			return e
 		}
 		var request protocol.InspectRequest
-		if strictJSON(b, &request) != nil || request.SchemaVersion != 1 || request.ScanPolicyRevision < 0 || protocol.KindLimit(request.Kind) == 0 {
+		if strictJSON(b, &request) != nil || request.SchemaVersion != 1 || protocol.KindLimit(request.Kind) == 0 {
 			return errors.New("inspection input invalid")
 		}
 		result, e := Inspect(ctx, source, request.Kind, options.FFprobe)
 		if e != nil {
 			return e
 		}
-		payload = filepath.Join(root, "result.json")
-		if e = writeJSONFile(payload, result); e != nil {
-			return e
-		}
-	case "scan":
-		b, e := os.ReadFile(filepath.Join(root, "scan.json"))
-		if e != nil {
-			return e
-		}
-		var request protocol.ScanRequest
-		if strictJSON(b, &request) != nil || request.SchemaVersion != 1 || request.ScanPolicyRevision < 0 {
-			return errors.New("scan input invalid")
-		}
-		result := Scan(ctx, source, options.Clamscan, options.ScanDatabase)
 		payload = filepath.Join(root, "result.json")
 		if e = writeJSONFile(payload, result); e != nil {
 			return e
@@ -147,9 +133,6 @@ func readInput(in io.Reader, root string) (inputManifest, error) {
 		limit = protocol.ImageLimit
 	case "inspect":
 		name = "inspect.json"
-		limit = protocol.VideoLimit
-	case "scan":
-		name = "scan.json"
 		limit = protocol.VideoLimit
 	default:
 		return m, errors.New("executor input kind invalid")

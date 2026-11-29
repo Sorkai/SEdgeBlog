@@ -27,8 +27,8 @@ export interface ExecutorOutputHeader {
  * Each name is a fixed role in the selected executor, never a filesystem path. */
 export interface ExecutorInputManifest {
   schemaVersion: 2;
-  kind: 'build' | 'render' | 'theme-inspect' | 'image' | 'inspect' | 'scan' | 'upload';
-  files: { name: 'bundle.json' | 'theme.zip' | 'render.json' | 'image.json' | 'inspect.json' | 'scan.json' | 'source.bin' | 'upload.json' | 'artifact.zip'; size: number; sha256: string }[];
+  kind: 'build' | 'render' | 'theme-inspect' | 'image' | 'inspect' | 'upload';
+  files: { name: 'bundle.json' | 'theme.zip' | 'render.json' | 'image.json' | 'inspect.json' | 'source.bin' | 'upload.json' | 'artifact.zip'; size: number; sha256: string }[];
 }
 
 export interface ImageExecutorResult {
@@ -45,11 +45,5 @@ export interface AssetInspectionResult {
   playable: boolean;
   width: number | null;
   height: number | null;
-  peakRssKiB: number;
-}
-export interface AntivirusExecutorResult {
-  state: 'clean' | 'rejected' | 'unavailable';
-  version: string;
-  message: string;
   peakRssKiB: number;
 }

@@ -67,10 +67,6 @@ func (s *Service) RegisterStreams(mux *http.ServeMux, writeError func(http.Respo
 			writeError(w, e)
 			return
 		}
-		if e = s.checkSourceScan(r.Context(), row.String("source_id")); e != nil {
-			writeError(w, e)
-			return
-		}
 		path, e := s.path(row.String("path"))
 		if e != nil {
 			writeError(w, fail(409, "LOCAL_MEDIA_INVALID", "素材路径无效"))
@@ -82,10 +78,6 @@ func (s *Service) RegisterStreams(mux *http.ServeMux, writeError func(http.Respo
 			return
 		}
 		if _, e = s.AuthorizeAsset(r.Context(), p, row.String("source_id"), false); e != nil {
-			writeError(w, e)
-			return
-		}
-		if e = s.checkSourceScan(r.Context(), row.String("source_id")); e != nil {
 			writeError(w, e)
 			return
 		}

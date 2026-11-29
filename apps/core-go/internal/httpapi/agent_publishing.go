@@ -105,7 +105,7 @@ func (a *App) registerAgentPublishing() {
 	if dataDir == "" {
 		dataDir = filepath.Dir(a.DB.Path)
 	}
-	candidates := &publishing.CandidateService{Publishing: a.Publishing, Builder: a.Build, DataDir: dataDir, Targets: load, CheckBundleScan: a.Assets.CheckBundleScan, CapacityFingerprint: func(ctx context.Context, bundle cryptox.OrderedObject, artifact *build.Artifact, targets []providers.Target) (string, error) {
+	candidates := &publishing.CandidateService{Publishing: a.Publishing, Builder: a.Build, DataDir: dataDir, Targets: load, CapacityFingerprint: func(ctx context.Context, bundle cryptox.OrderedObject, artifact *build.Artifact, targets []providers.Target) (string, error) {
 		reports, e := capacity.CapacityReportsForFiles(artifact.Manifest.Files, targets, capacity.FileOptions{ArtifactSHA256: artifact.Manifest.SHA256})
 		if e != nil {
 			return "", e

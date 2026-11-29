@@ -19,7 +19,7 @@ func TestMaintenanceUsesCompletePresetDespiteBrokenResourceInputs(t *testing.T) 
 	if err != nil || c.Resources.Profile != "compact" {
 		t.Fatal("maintenance configuration unavailable", err)
 	}
-	if err := c.Resources.Validate(false); err != nil {
+	if err := c.Resources.Validate(); err != nil {
 		t.Fatal("inconsistent maintenance preset", err)
 	}
 }

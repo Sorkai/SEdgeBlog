@@ -1,116 +1,125 @@
 package uploadtask
 
 import (
-	"bufio"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/archiveio"
-	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/build"
-	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/executor"
-	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/providers"
-	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/storage"
 	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
-)
 
-type Options struct {
-	WorkRoot string
-	Bridge   Bridge
-}
+	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/archiveio"
+	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/build"
+	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/providers"
+	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/storage"
+)
 
 var digestPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
-func receive(input io.Reader, root string) (executor.InputManifest, string, error) {
-	h := sha256.New()
-	reader := bufio.NewReaderSize(io.TeeReader(input, h), 65537)
-	line, e := reader.ReadSlice('\n')
-	if e != nil || len(line) > 65536 {
-		return executor.InputManifest{}, "", errors.New("upload input manifest invalid")
+// Execute runs one upload plan in the calling process. The source file is copied
+// into a private work directory, the plan is executed exactly once, and the
+// result is returned to the ledger owner. There is no child process and no
+// secret ever leaves memory.
+func Execute(ctx context.Context, plan Plan, source, workRoot string, bridge Bridge) (Result, error) {
+	if plan.SchemaVersion != 1 {
+		return Result{SchemaVersion: 1, ErrorCode: "UPLOAD_FAILED"}, errors.New("upload plan invalid")
 	}
-	var manifest executor.InputManifest
-	if e = json.Unmarshal(line, &manifest); e != nil || manifest.SchemaVersion != 2 || manifest.Kind != "upload" || len(manifest.Files) != 2 {
-		return manifest, "", errors.New("upload input manifest invalid")
+	if bridge == nil {
+		return Result{SchemaVersion: 1, ErrorCode: "UPLOAD_FAILED"}, errors.New("upload bridge required")
 	}
-	roles := map[string]int64{"upload.json": 2 << 20, "source.bin": 200 << 20, "artifact.zip": 600 << 20}
-	seen := map[string]bool{}
-	for _, f := range manifest.Files {
-		limit, ok := roles[f.Name]
-		if !ok || seen[f.Name] || f.Size < 0 || f.Size > limit || !digestPattern.MatchString(f.SHA256) {
-			return manifest, "", errors.New("upload input file invalid")
-		}
-		seen[f.Name] = true
-	}
-	if !seen["upload.json"] || seen["source.bin"] == seen["artifact.zip"] {
-		return manifest, "", errors.New("upload roles invalid")
-	}
-	for _, f := range manifest.Files {
-		out, e := os.OpenFile(filepath.Join(root, f.Name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-		if e != nil {
-			return manifest, "", e
-		}
-		hash := sha256.New()
-		n, e := io.CopyN(io.MultiWriter(out, hash), reader, f.Size)
-		out.Close()
-		if e != nil || n != f.Size || hex.EncodeToString(hash.Sum(nil)) != f.SHA256 {
-			return manifest, "", errors.New("upload input digest invalid")
-		}
-	}
-	if _, e = reader.ReadByte(); e != io.EOF {
-		return manifest, "", errors.New("upload input trailing bytes")
-	}
-	return manifest, hex.EncodeToString(h.Sum(nil)), nil
-}
-func Run(ctx context.Context, input io.Reader, output io.Writer, options Options) error {
-	root, e := os.MkdirTemp(options.WorkRoot, "sedge-upload-")
-	if e != nil {
-		return e
+	root, err := os.MkdirTemp(workRoot, "upload-")
+	if err != nil {
+		return Result{SchemaVersion: 1, ErrorCode: "UPLOAD_FAILED"}, err
 	}
 	defer os.RemoveAll(root)
-	manifest, inputDigest, e := receive(input, root)
-	if e != nil {
-		return e
+	role := "source.bin"
+	if plan.Provider != nil {
+		role = "artifact.zip"
 	}
-	raw, e := os.ReadFile(filepath.Join(root, "upload.json"))
-	if e != nil {
-		return e
+	target := filepath.Join(root, role)
+	if err = copyFile(source, target); err != nil {
+		return Result{SchemaVersion: 1, ErrorCode: "UPLOAD_FAILED"}, err
 	}
-	var plan Plan
-	if e = json.Unmarshal(raw, &plan); e != nil || plan.SchemaVersion != 1 {
-		return errors.New("upload plan invalid")
+	inputDigest, err := digestFile(target)
+	if err != nil {
+		return Result{SchemaVersion: 1, ErrorCode: "UPLOAD_FAILED"}, err
 	}
-	secrets, e := options.Bridge.Credentials(ctx)
-	if e != nil {
-		return e
+	info, err := os.Stat(target)
+	if err != nil {
+		return Result{SchemaVersion: 1, ErrorCode: "UPLOAD_FAILED"}, err
 	}
-	result, e := execute(ctx, plan, secrets, root, inputDigest, manifest, options.Bridge)
-	if e != nil {
-		result = Result{SchemaVersion: 1, ErrorCode: "UPLOAD_FAILED"}
+	manifest := inputManifest{role: {Role: role, Size: info.Size(), SHA256: inputDigest}}
+	secrets, err := bridge.Credentials(ctx)
+	if err != nil {
+		return Result{SchemaVersion: 1, ErrorCode: "UPLOAD_FAILED"}, err
+	}
+	result, err := execute(ctx, plan, secrets, root, inputDigest, manifest, bridge)
+	if err != nil {
+		if result.ErrorCode == "" {
+			result.ErrorCode = "UPLOAD_FAILED"
+		}
 		var mismatch *storage.ObjectMismatch
-		if errors.As(e, &mismatch) {
+		if errors.As(err, &mismatch) {
 			result.ErrorCode = "OBJECT_MISMATCH"
 		}
 		if ctx.Err() != nil {
 			result.ErrorCode = "UPLOAD_CANCELLED"
 		}
 	}
-	b, e := json.Marshal(result)
-	if e != nil {
-		return e
-	}
-	hash := sha256.Sum256(b)
-	if e = json.NewEncoder(output).Encode(map[string]any{"schemaVersion": 2, "size": len(b), "sha256": hex.EncodeToString(hash[:])}); e != nil {
-		return e
-	}
-	_, e = output.Write(b)
-	return e
+	return result, err
 }
-func execute(ctx context.Context, plan Plan, secrets Secrets, root, inputDigest string, manifest executor.InputManifest, bridge Bridge) (Result, error) {
+
+type inputFile struct {
+	Role   string `json:"name"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+}
+
+type inputManifest map[string]inputFile
+
+func copyFile(source, target string) error {
+	in, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	info, err := in.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > 600<<20 {
+		return errors.New("upload source invalid")
+	}
+	out, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	_, copyErr := io.Copy(out, in)
+	if copyErr == nil {
+		copyErr = out.Sync()
+	}
+	closeErr := out.Close()
+	if copyErr != nil {
+		return copyErr
+	}
+	return closeErr
+}
+
+func digestFile(path string) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	hash := sha256.New()
+	if _, err = io.Copy(hash, file); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+func execute(ctx context.Context, plan Plan, secrets Secrets, root, inputDigest string, manifest inputManifest, bridge Bridge) (Result, error) {
 	result := Result{SchemaVersion: 1}
 	clientHTTP := bridge.HTTPClient()
 	defer clientHTTP.CloseIdleConnections()
@@ -118,13 +127,7 @@ func execute(ctx context.Context, plan Plan, secrets Secrets, root, inputDigest 
 		if plan.Provider == nil || plan.Storage != nil || plan.Provider.Operation != plan.Operation {
 			return result, errors.New("upload plan invalid")
 		}
-		found := false
-		for _, f := range manifest.Files {
-			if f.Name == "artifact.zip" {
-				found = true
-			}
-		}
-		if !found {
+		if _, ok := manifest["artifact.zip"]; !ok {
 			return result, errors.New("upload artifact missing")
 		}
 		directory := filepath.Join(root, "artifact")

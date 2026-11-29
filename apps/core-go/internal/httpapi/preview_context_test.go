@@ -19,7 +19,7 @@ func TestBrowserPreviewContextDoesNotExposeAnotherAuthorsPrivateMedia(t *testing
 		id, account string
 		shared      int
 	}{{"own", owner.AccountID, 0}, {"shared", "another-author", 1}, {"private", "another-author", 0}} {
-		_, e = app.DB.Exec(ctx, `INSERT INTO asset_sources(id,account_id,name,mime,kind,size,sha256,path,alt,group_name,shared,scan_state,created_at) VALUES(?,?,'image','image/png','image',12,?,'source','','',?,'not-required',?)`, item.id, item.account, strings.Repeat("a", 64), item.shared, database.Now())
+		_, e = app.DB.Exec(ctx, `INSERT INTO asset_sources(id,account_id,name,mime,kind,size,sha256,path,alt,group_name,shared,created_at) VALUES(?,?,'image','image/png','image',12,?,'source','','',?,?)`, item.id, item.account, strings.Repeat("a", 64), item.shared, database.Now())
 		if e != nil {
 			t.Fatal(e)
 		}

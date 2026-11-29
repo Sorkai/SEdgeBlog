@@ -116,35 +116,6 @@
         "plans.execute",
         "plans.get"
       ]
-    },
-    {
-      "name": "sedge-update",
-      "path": "skills/sedge-update",
-      "requiredOperations": [
-        "context.get",
-        "capabilities.list",
-        "plans.get",
-        "plans.execute",
-        "operations.get",
-        "updates.status",
-        "updates.check",
-        "updates.analyze",
-        "updates.sources.list",
-        "updates.sources.probe",
-        "updates.sources.change.plan",
-        "updates.download",
-        "updates.apply.plan",
-        "updates.operation.get",
-        "updates.diagnose",
-        "updates.repair.plan",
-        "updates.verify",
-        "theme-updates.list",
-        "theme-updates.analyze",
-        "theme-updates.install.plan",
-        "themes.configure.plan",
-        "themes.preview",
-        "themes.publish.plan"
-      ]
     }
   ]
 }

@@ -93,16 +93,6 @@ func (a *App) registerAgentAssets() {
 		}
 		return out, nil
 	}})
-	a.Agents.Bind("assets.rescan", agentapi.Binding{Run: func(ctx context.Context, p *security.Principal, m map[string]any) (any, error) {
-		return a.Assets.Rescan(ctx, p, agentapi.String(m, "id"), m["rescan"])
-	}})
-	a.Agents.Bind("assets.rescan.get", agentapi.Binding{Run: func(ctx context.Context, p *security.Principal, m map[string]any) (any, error) {
-		id := agentapi.String(m, "id")
-		if e := a.agentOwnedJob(ctx, p, "asset-rescan", id); e != nil {
-			return nil, e
-		}
-		return a.Assets.RescanJob(ctx, p, id)
-	}})
 	a.Agents.Bind("assets.retry", agentapi.Binding{Run: func(ctx context.Context, p *security.Principal, m map[string]any) (any, error) {
 		id := agentapi.String(m, "id")
 		if e := a.agentOwnedJob(ctx, p, "asset", id); e != nil {

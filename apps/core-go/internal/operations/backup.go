@@ -65,7 +65,7 @@ func (s *Service) CreateBackup(ctx context.Context) (map[string]any, error) {
 		return nil, e
 	}
 	complete = true
-	return map[string]any{"id": id, "createdAt": stamp, "size": digest.Size}, nil
+	return map[string]any{"id": id, "createdAt": stamp, "size": digest.Size, "path": path, "sha256": digest.SHA256}, nil
 }
 
 // RestoreDatabase restores a database-only backup under a new directory. Any

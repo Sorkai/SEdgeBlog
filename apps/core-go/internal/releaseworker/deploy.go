@@ -96,12 +96,6 @@ func (s *Service) deploy(ctx context.Context, owner string, owns func() bool, ta
 			if !owns() {
 				return true, nil
 			}
-			if s.checkReleaseScan(ctx, d.String("release_id")) != nil {
-				if result.State == "succeeded" {
-					result.State = "blocked"
-				}
-				result.Error = "文件检查结果已改变，请先核对远端已有副本再处理并重新发布"
-			}
 			_, e = s.DB.Exec(ctx, "UPDATE deployments SET state=?,provider_id=coalesce(?,provider_id),url=coalesce(?,url),error=? WHERE id=?", result.State, result.DeploymentID, result.URL, nullable(result.Error), d.String("id"))
 			if e != nil {
 				return true, e
@@ -145,12 +139,6 @@ func (s *Service) deploy(ctx context.Context, owner string, owns func() bool, ta
 		}
 		if newer != nil {
 			if _, e = s.DB.Exec(ctx, "UPDATE deployments SET state='superseded' WHERE id=?", d.String("id")); e != nil {
-				return false, e
-			}
-			continue
-		}
-		if e = s.checkReleaseScan(ctx, d.String("release_id")); e != nil {
-			if _, e = s.DB.Exec(ctx, "UPDATE deployments SET state='blocked',error='文件检查结果已改变，请处理对应素材后重新发布' WHERE id=?", d.String("id")); e != nil {
 				return false, e
 			}
 			continue
@@ -203,9 +191,6 @@ func (s *Service) deploy(ctx context.Context, owner string, owns func() bool, ta
 		guard := func(ctx context.Context) error {
 			if !owns() {
 				return unavailable()
-			}
-			if e := s.checkReleaseScan(ctx, d.String("release_id")); e != nil {
-				return e
 			}
 			if s.CandidateCheck != nil {
 				if e := s.CandidateCheck(ctx, d.String("release_id")); e != nil {
@@ -279,12 +264,6 @@ func (s *Service) recordDeploymentResult(ctx context.Context, id, releaseID stri
 	state := result.State
 	err := s.DB.Tx(ctx, func(ctx context.Context) error {
 		var message any
-		if s.checkReleaseScan(ctx, releaseID) != nil {
-			if state == "succeeded" {
-				state = "blocked"
-			}
-			message = "文件检查结果已改变，请等待远端结果核对并处理已有副本后重新发布"
-		}
 		_, e := s.DB.Exec(ctx, "UPDATE deployments SET state=?,provider_id=?,url=?,error=?,lease_owner=NULL WHERE id=?", state, result.DeploymentID, result.URL, message, id)
 		return e
 	})

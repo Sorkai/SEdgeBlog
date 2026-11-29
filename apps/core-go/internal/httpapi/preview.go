@@ -76,14 +76,14 @@ func (a *App) renderPreview(ctx context.Context, p *security.Principal, raw any)
 	if e = executor.CreateInput(blob, "render", map[string]string{"render.json": inputFile}); e != nil {
 		return response{}, e
 	}
-	task, e := a.options.Executors.EnqueuePreview(ctx, blob)
+	task, e := a.options.Executors.Enqueue(ctx, "render", blob)
 	if e != nil {
 		return response{}, e
 	}
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		_ = a.options.Executors.AbandonPreview(cleanup, task)
+		_ = a.options.Executors.Discard(cleanup, task)
 	}()
 	output, e := a.options.Executors.Await(ctx, task)
 	if e != nil {

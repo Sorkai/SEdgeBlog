@@ -18,7 +18,6 @@ import (
 )
 
 type Service struct {
-	CheckBundleScan func(context.Context, cryptox.OrderedObject) error
 	CandidateCheck  func(context.Context, string) error
 	DB              *database.Store
 	Publishing      *publishing.Service
@@ -93,9 +92,6 @@ func (s *Service) build(ctx context.Context, owner string, owns func() bool, job
 			filtered = append(filtered, t)
 		}
 	}
-	if e == nil && s.CheckBundleScan != nil {
-		e = s.CheckBundleScan(ctx, bundle)
-	}
 	if e == nil && s.Preflight != nil {
 		e = s.Preflight(ctx, bundle, filtered)
 	}
@@ -107,9 +103,6 @@ func (s *Service) build(ctx context.Context, owner string, owns func() bool, job
 		} else {
 			artifact, e = s.Builder.Build(ctx, bundle, directory)
 		}
-	}
-	if e == nil && s.CheckBundleScan != nil {
-		e = s.CheckBundleScan(ctx, bundle)
 	}
 	if !owns() {
 		return nil
@@ -157,15 +150,6 @@ func (s *Service) build(ctx context.Context, owner string, owns func() bool, job
 			_, e = s.DB.Exec(ctx, "UPDATE jobs SET state='cancelled',lease_owner=NULL WHERE id=?", job.String("id"))
 			return e
 		}
-		if s.CheckBundleScan != nil {
-			if scanErr := s.CheckBundleScan(ctx, bundle); scanErr != nil {
-				if _, e = s.DB.Exec(ctx, "UPDATE releases SET state='failed',error='文件检查结果已改变，请处理对应素材后重新发布' WHERE id=?", job.String("release_id")); e != nil {
-					return e
-				}
-				_, e = s.DB.Exec(ctx, "UPDATE jobs SET state='failed',lease_owner=NULL,error='文件检查结果已改变' WHERE id=?", job.String("id"))
-				return e
-			}
-		}
 		if _, e = s.DB.Exec(ctx, "UPDATE releases SET state='built',artifact_dir=? WHERE id=?", artifact.Directory, job.String("release_id")); e != nil {
 			return e
 		}
@@ -196,24 +180,3 @@ func unavailable() error {
 	return apierr.New(409, "PUBLISH_RECONFIRM", "发布授权或任务归属已改变，请重新确认发布")
 }
 
-func (s *Service) checkReleaseScan(ctx context.Context, id string) error {
-	if s.CheckBundleScan == nil {
-		return nil
-	}
-	row, e := s.DB.One(ctx, "SELECT bundle FROM releases WHERE id=?", id)
-	if e != nil {
-		return e
-	}
-	if row == nil {
-		return errors.New("release missing")
-	}
-	raw, e := contracts.DecodeJSON([]byte(row.String("bundle")))
-	if e != nil {
-		return e
-	}
-	bundle, ok := raw.(cryptox.OrderedObject)
-	if !ok {
-		return errors.New("release bundle invalid")
-	}
-	return s.CheckBundleScan(ctx, bundle)
-}

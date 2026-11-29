@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -48,9 +50,6 @@ func run() error {
 	}
 	if command == "version" || command == "--version" {
 		return json.NewEncoder(os.Stdout).Encode(version.JSON())
-	}
-	if command == "update-candidate" || command == "update-inspect" || command == "update-revoke-restored-auth" {
-		return updateCandidateCommand(command, args, os.Stdout)
 	}
 	if command == "ai" || command == "mcp" {
 		return aiclient.Run(context.Background(), append([]string{command}, args...), os.Stdin, os.Stdout, os.Stderr)
@@ -171,13 +170,6 @@ func run() error {
 	if e = os.MkdirAll(filepath.Dir(absolute), 0700); e != nil {
 		return e
 	}
-	instanceLease, e := instanceWriterLease()
-	if e != nil {
-		return e
-	}
-	if instanceLease != nil {
-		defer instanceLease.Close()
-	}
 	// The lock is opened without following links and validated after open, so a
 	// pre-existing symlink or a foreign file can never be locked or trusted.
 	lock, e := instanceLock(absolute + ".core.lock")
@@ -202,7 +194,7 @@ func run() error {
 		}
 		return printStats(r)
 	}
-	db, e := database.Open(absolute, database.Options{ExistingOnly: c.HTTP.Updates.Caller != nil, NoMigrate: c.HTTP.Updates.Caller != nil, ReadConnections: c.Resources.Database.ReadConnections, CacheKiB: int(c.Resources.Database.CachePerConnection) / 1024, BusyTimeout: time.Duration(c.Resources.Database.BusyTimeout)})
+	db, e := database.Open(absolute, database.Options{ReadConnections: c.Resources.Database.ReadConnections, CacheKiB: int(c.Resources.Database.CachePerConnection) / 1024, BusyTimeout: time.Duration(c.Resources.Database.BusyTimeout)})
 	if e != nil {
 		return fmt.Errorf("cannot open database: %w", e)
 	}
@@ -282,20 +274,14 @@ func run() error {
 			return e
 		}
 	}
-	c.HTTP.SkipInitialization = c.HTTP.Updates.Caller != nil
 	c.HTTP.Executors = manager
-	if manager != nil {
-		initCtx, cancel := context.WithTimeout(stop, 15*time.Second)
-		e = manager.Initialize(initCtx)
-		if e == nil {
-			c.HTTP.UploadPolicies, e = config.LoadUploadPolicies(initCtx, manager)
-		}
-		if e == nil {
-			c.HTTP.Assets.LegacyExecutors, e = config.LoadLegacyMedia(initCtx, manager)
-		}
-		cancel()
-		if e != nil {
-			return e
+	if command == "serve" {
+		if socket := os.Getenv("SEDGE_UPDATER_SOCKET"); socket != "" {
+			if token, tokenErr := updaterToken(filepath.Dir(socket)); tokenErr == nil {
+				c.HTTP.InternalToken = token
+			} else {
+				fmt.Fprintln(os.Stderr, "更新边车凭据未写入，在线更新将不可用")
+			}
 		}
 	}
 	app, e := httpapi.New(db, c.HTTP)
@@ -404,4 +390,42 @@ func printImport(report operations.ImportReport) error {
 		return errors.New("import has conflicts; inspect the private report before retrying")
 	}
 	return nil
+}
+
+// updaterToken writes the shared secret the update sidecar presents when asking
+// for a consistent backup. The file lives in the socket volume both containers
+// mount; nothing is exposed over TCP and nothing is stored in .env.
+func updaterToken(dir string) (string, error) {
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return "", err
+	}
+	var raw [32]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", err
+	}
+	token := hex.EncodeToString(raw[:])
+	path := filepath.Join(dir, "core-token")
+	temp, err := os.CreateTemp(dir, ".core-token-")
+	if err != nil {
+		return "", err
+	}
+	name := temp.Name()
+	defer os.Remove(name)
+	if _, err = temp.WriteString(token + "\n"); err == nil {
+		err = temp.Sync()
+	}
+	closeErr := temp.Close()
+	if err != nil {
+		return "", err
+	}
+	if closeErr != nil {
+		return "", closeErr
+	}
+	if err = os.Chmod(name, 0600); err != nil {
+		return "", err
+	}
+	if err = os.Rename(name, path); err != nil {
+		return "", err
+	}
+	return token, nil
 }

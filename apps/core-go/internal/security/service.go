@@ -28,7 +28,6 @@ type Keyring struct {
 	Keys   map[string][]byte
 }
 type Options struct {
-	SkipInitialization  bool
 	Origins             []string
 	RPID                string
 	SecureCookies       bool
@@ -128,10 +127,8 @@ func Register(mux *http.ServeMux, store *database.Store, options Options) (*Serv
 	}
 	options.Origins = append([]string(nil), options.Origins...)
 	s := &Service{db: store, options: options, passwords: make(chan struct{}, options.PasswordConcurrency)}
-	if !options.SkipInitialization {
-		if err := s.EnsureAccounts(context.Background()); err != nil {
-			return nil, err
-		}
+	if err := s.EnsureAccounts(context.Background()); err != nil {
+		return nil, err
 	}
 	s.registerAuthentication(mux)
 	s.registerFactors(mux)

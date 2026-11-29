@@ -126,19 +126,13 @@ func (s *Service) processedImage(ctx context.Context, job database.Row, source, 
 		return protocol.ImageResult{}, e
 	}
 	var path string
-	if job.String("processor_version") == s.options.ImageProcessorVersion {
-		path, e = s.execute(ctx, job, "image", protocol.ImageRequest{SchemaVersion: 1, Recipe: recipe}, source, guard)
-	} else if engine := s.options.LegacyExecutors[job.String("processor_version")]; isLegacyProcessor(job.String("processor_version")) && engine != nil {
-		request := protocol.LegacyImageRequest{SchemaVersion: 1, ProcessorVersion: job.String("processor_version"), Recipe: recipe}
-		path, e = s.executeWith(ctx, job, "image", request, source, guard, engine)
-	} else if isLegacyProcessor(job.String("processor_version")) && s.options.LegacyProcessor != nil {
-		if e = guard(ctx); e != nil {
-			return protocol.ImageResult{}, e
-		}
-		path, e = s.options.LegacyProcessor(ctx, job.String("processor_version"), source, recipe)
-	} else {
+	if job.String("processor_version") != s.options.ImageProcessorVersion {
+		// The merged runtime has exactly one image processor. A recipe frozen
+		// against another version cannot be reproduced, so the owner must create
+		// a new version instead of silently getting different bytes.
 		return protocol.ImageResult{}, fail(409, "ASSET_PROCESSOR_CHANGED", "处理组件已更新，请为此原件创建新版本")
 	}
+	path, e = s.execute(ctx, job, "image", protocol.ImageRequest{SchemaVersion: 1, Recipe: recipe}, source, guard)
 	if e != nil {
 		return protocol.ImageResult{}, e
 	}

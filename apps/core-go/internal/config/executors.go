@@ -2,204 +2,143 @@ package config
 
 import (
 	"context"
-	"encoding/hex"
-	"encoding/json"
-	"errors"
-	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/assets"
-	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"sort"
 	"strings"
+	"time"
 
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/database"
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/executor"
 )
 
-type executorBinding struct {
-	ExecutorDigest   string `json:"executorDigest"`
-	ResourceRevision string `json:"resourceRevision"`
-	MaxInputBytes    int64  `json:"maxInputBytes"`
-	MaxOutputBytes   int64  `json:"maxOutputBytes"`
-}
-type executorConfiguration struct {
-	Root        string `json:"root"`
-	Connections []struct {
-		URL         string                     `json:"url"`
-		Socket      string                     `json:"socket"`
-		TokenFile   string                     `json:"tokenFile"`
-		Kinds       map[string]executorBinding `json:"kinds"`
-		LegacyMedia map[string]executorBinding `json:"legacyMedia"`
-		LegacyBuild map[string]executorBinding `json:"legacyBuild"`
-	} `json:"connections"`
-}
-
-func readExecutorConfiguration() (*executorConfiguration, error) {
-	path := os.Getenv("SEDGE_EXECUTORS_FILE")
-	if path == "" {
-		return nil, nil
-	}
-	file, e := os.Open(path)
-	if e != nil {
-		return nil, errors.New("executor configuration unavailable")
-	}
-	defer file.Close()
-	var cfg executorConfiguration
-	decoder := json.NewDecoder(io.LimitReader(file, 65537))
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(&cfg) != nil || decoder.Decode(new(any)) != io.EOF {
-		return nil, errors.New("invalid executor configuration")
-	}
-	return &cfg, nil
-}
-func validBinding(b executorBinding) bool {
-	d, e := hex.DecodeString(b.ExecutorDigest)
-	r, re := hex.DecodeString(b.ResourceRevision)
-	return e == nil && re == nil && len(d) == 32 && len(r) == 32 && b.MaxInputBytes > 0 && b.MaxOutputBytes > 0
-}
-
-// Executor connections are explicit mounted configuration. Secrets are read
-// only from files and never stored in task input, receipts, or log messages.
+// LoadExecutors builds the in-process executor. Every processor is optional:
+// a missing binary disables that capability instead of failing startup, so a
+// text-only blog still runs without libvips or Node.
 func LoadExecutors(ctx context.Context, db *database.Store) (*executor.Manager, error) {
-	cfg, e := readExecutorConfiguration()
-	if e != nil || cfg == nil {
-		return nil, e
+	dataDir := filepath.Dir(db.Path)
+	root := os.Getenv("SEDGE_EXECUTOR_ROOT")
+	if root == "" {
+		root = filepath.Join(dataDir, "executor-tasks")
 	}
-	if cfg.Root == "" {
-		cfg.Root = filepath.Join(filepath.Dir(db.Path), "executor-tasks")
-	}
-	root, e := filepath.Abs(cfg.Root)
+	absoluteRoot, e := filepath.Abs(root)
 	if e != nil {
 		return nil, e
 	}
-	manager := &executor.Manager{DB: db, Root: root, Bindings: map[string]executor.TemplateBinding{}, HistoricalBuildRuntimes: map[string]executor.TemplateBinding{}, CurrentBuildRuntime: os.Getenv("SEDGE_THEME_RUNTIME_DIGEST")}
-	instance, e := db.One(ctx, "SELECT instance_id FROM ops_settings WHERE id=1")
+	workRoot := os.Getenv("SEDGE_TMP_DIR")
+	if workRoot == "" {
+		workRoot = filepath.Join(dataDir, "tmp")
+	}
+	workRoot, e = filepath.Abs(workRoot)
 	if e != nil {
 		return nil, e
 	}
-	if instance == nil {
-		return nil, errors.New("instance identity unavailable")
+	codeRoot := os.Getenv("SEDGE_CODE_ROOT")
+	if codeRoot == "" {
+		codeRoot = "."
 	}
-	for _, connection := range cfg.Connections {
-		bytes, e := os.ReadFile(connection.TokenFile)
-		if e != nil || len(bytes) > 4096 {
-			return nil, errors.New("executor secret unavailable")
-		}
-		client, e := executor.New(executor.Options{URL: connection.URL, Socket: connection.Socket, InstanceID: instance.String("instance_id"), Token: strings.TrimSpace(string(bytes))})
-		if e != nil {
-			return nil, e
-		}
-		for kind, b := range connection.Kinds {
-			if _, ok := manager.Bindings[kind]; ok {
-				return nil, errors.New("duplicate executor kind binding")
-			}
-			if !validBinding(b) {
-				return nil, errors.New("executor binding needs frozen digests and byte limits")
-			}
-			manager.Bindings[kind] = executor.TemplateBinding{Client: client, ExecutorDigest: b.ExecutorDigest, ResourceRevision: b.ResourceRevision, MaxInputBytes: b.MaxInputBytes, MaxOutputBytes: b.MaxOutputBytes}
-		}
-		if len(connection.LegacyBuild) > 16 {
-			return nil, errors.New("too many historical build runtimes")
-		}
-		for runtime, b := range connection.LegacyBuild {
-			current, ok := connection.Kinds["build"]
-			runtimeBytes, err := hex.DecodeString(runtime)
-			if !ok || err != nil || len(runtimeBytes) != 32 || runtime != strings.ToLower(runtime) || runtime == os.Getenv("SEDGE_THEME_RUNTIME_DIGEST") || !validBinding(b) || b.MaxInputBytes > current.MaxInputBytes || b.MaxOutputBytes > current.MaxOutputBytes {
-				return nil, errors.New("invalid historical build binding")
-			}
-			if _, exists := manager.HistoricalBuildRuntimes[runtime]; exists {
-				return nil, errors.New("duplicate historical build runtime")
-			}
-			manager.HistoricalBuildRuntimes[runtime] = executor.TemplateBinding{Client: client, ExecutorDigest: b.ExecutorDigest, ResourceRevision: b.ResourceRevision, MaxInputBytes: b.MaxInputBytes, MaxOutputBytes: b.MaxOutputBytes}
-		}
+	codeRoot, e = filepath.Abs(codeRoot)
+	if e != nil {
+		return nil, e
 	}
-	if len(manager.Bindings) == 0 {
-		return nil, errors.New("executor configuration has no kind bindings")
+	node := resolveBinary("SEDGE_NODE_BIN", "node")
+	media := resolveBinary("SEDGE_IMAGE_BIN", "sedge-image")
+	ffprobe := resolveBinary("SEDGE_FFPROBE", "ffprobe")
+	manager := executor.New(db, executor.Options{
+		Root:     absoluteRoot,
+		Node:     node,
+		CodeRoot: codeRoot,
+		Media:    media,
+		FFprobe:  ffprobe,
+		WorkRoot: workRoot,
+	})
+	if e = manager.Initialize(ctx); e != nil {
+		return nil, e
 	}
 	return manager, nil
 }
 
-// Upload policies are advertised by the authenticated controller and remain
-// exact host:port allowlists; they never come from browser task input.
-func LoadUploadPolicies(ctx context.Context, manager *executor.Manager) (map[string][]string, error) {
-	out := map[string][]string{}
-	if manager == nil {
-		return out, nil
+func resolveBinary(env, fallback string) string {
+	value := os.Getenv(env)
+	if value == "" {
+		value = fallback
 	}
-	seen := map[*executor.Client]bool{}
-	for _, binding := range manager.Bindings {
-		if seen[binding.Client] {
-			continue
-		}
-		seen[binding.Client] = true
-		descriptor, e := binding.Client.Runtime(ctx)
-		if e != nil {
-			return nil, errors.New("executor runtime unavailable")
-		}
-		for _, p := range descriptor.UploadPolicies {
-			hosts := append([]string{}, p.Hosts...)
-			sort.Strings(hosts)
-			if p.Ref == "" || len(hosts) == 0 {
-				return nil, errors.New("invalid controller upload policy")
-			}
-			if prior, ok := out[p.Ref]; ok {
-				if strings.Join(prior, "\n") != strings.Join(hosts, "\n") {
-					return nil, errors.New("conflicting controller upload policy")
-				}
-			} else {
-				out[p.Ref] = hosts
-			}
-		}
+	if resolved, e := exec.LookPath(value); e == nil {
+		return resolved
 	}
-	return out, nil
+	return value
 }
 
-// Historical processors require an explicitly retained recipe on the same media controller.
-func LoadLegacyMedia(ctx context.Context, manager *executor.Manager) (map[string]assets.Executor, error) {
-	out := map[string]assets.Executor{}
-	cfg, e := readExecutorConfiguration()
-	if e != nil || cfg == nil {
-		return out, e
+// ProbeImageProcessor runs the bundled binary once and returns its version.
+// A missing or failing binary disables image processing; it never blocks the
+// core from serving text.
+func ProbeImageProcessor(binary string) string {
+	if binary == "" {
+		return ""
 	}
-	for _, connection := range cfg.Connections {
-		if len(connection.LegacyMedia) == 0 {
-			continue
-		}
-		current, ok := connection.Kinds["media"]
-		if !ok || manager == nil {
-			return nil, errors.New("historical media requires a media connection")
-		}
-		binding, ok := manager.Bindings["media"]
-		if !ok || binding.ExecutorDigest != current.ExecutorDigest {
-			return nil, errors.New("historical media connection mismatch")
-		}
-		runtime, e := binding.Client.Runtime(ctx)
-		if e != nil {
-			return nil, errors.New("historical media runtime unavailable")
-		}
-		for version, b := range connection.LegacyMedia {
-			if !strings.HasPrefix(version, "sharp-") || !validBinding(b) {
-				return nil, errors.New("invalid historical media binding")
-			}
-			if _, exists := out[version]; exists {
-				return nil, errors.New("duplicate historical media processor")
-			}
-			retained := false
-			for _, template := range runtime.Executors {
-				if template.Kind != "media" {
-					continue
-				}
-				for _, old := range template.HistoricalExecutors {
-					if old.ExecutorDigest == b.ExecutorDigest {
-						retained = true
-					}
-				}
-			}
-			if !retained || !runtime.AcceptsResourceRevision(b.ResourceRevision) {
-				return nil, errors.New("historical media recipe is not retained by controller")
-			}
-			out[version] = assets.FrozenMediaExecutor{Manager: manager, Binding: executor.TemplateBinding{Client: binding.Client, ExecutorDigest: b.ExecutorDigest, ResourceRevision: b.ResourceRevision, MaxInputBytes: b.MaxInputBytes, MaxOutputBytes: b.MaxOutputBytes}}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, binary, "--version")
+	command.Env = []string{"PATH=/usr/local/bin:/usr/bin:/bin", "LANG=C", "LC_ALL=C"}
+	output, err := command.Output()
+	if err != nil {
+		return ""
+	}
+	version := strings.TrimSpace(string(output))
+	if len(version) == 0 || len(version) > 120 {
+		return ""
+	}
+	return version
+}
+
+// LoadRuntimeDigest returns the theme runtime identity used to freeze theme
+// snapshots. Precedence: an explicit environment value, the digest written into
+// the image at build time, then a one-off Node call in a developer checkout.
+// An empty digest disables theme installation instead of inventing an identity.
+func LoadRuntimeDigest(node, codeRoot string) string {
+	if value := strings.TrimSpace(os.Getenv("SEDGE_THEME_RUNTIME_DIGEST")); value != "" {
+		return value
+	}
+	if codeRoot == "" {
+		return ""
+	}
+	if raw, err := os.ReadFile(filepath.Join(codeRoot, "tools", "runtime-digest.txt")); err == nil {
+		value := strings.TrimSpace(string(raw))
+		if validDigest(value) {
+			return value
 		}
 	}
-	return out, nil
+	script := filepath.Join(codeRoot, "tools", "print-runtime-digest.ts")
+	if _, err := os.Stat(script); err != nil {
+		return ""
+	}
+	if _, err := os.Stat(node); err != nil {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, node, "--import", "tsx", script)
+	command.Dir = codeRoot
+	command.Env = []string{"PATH=/usr/local/bin:/usr/bin:/bin", "HOME=" + codeRoot, "NODE_ENV=production"}
+	output, err := command.Output()
+	if err != nil {
+		return ""
+	}
+	value := strings.TrimSpace(string(output))
+	if !validDigest(value) {
+		return ""
+	}
+	return value
+}
+
+func validDigest(value string) bool {
+	if len(value) != 64 {
+		return false
+	}
+	for _, c := range value {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }

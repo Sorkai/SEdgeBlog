@@ -26,7 +26,6 @@ type CandidateService struct {
 	Builder         *build.Service
 	DataDir         string
 	Targets         func(context.Context) ([]providers.Target, error)
-	CheckBundleScan func(context.Context, Object) error
 	// CapacityFingerprint checks the actual artifact and returns a stable digest of
 	// the applicable policy/reports. It must reject blocked reports, not persist
 	// release rows or perform cloud writes.
@@ -97,7 +96,7 @@ func candidateConflict() error {
 	return apierr.New(409, "CANDIDATE_CHANGED", "候选的内容、目标或检查结果已改变，请重新生成并确认")
 }
 func (c *CandidateService) available() error {
-	if c.Publishing == nil || c.Publishing.DB == nil || c.Publishing.Security == nil || c.Targets == nil || c.CapacityFingerprint == nil || c.CheckBundleScan == nil || c.Builder == nil && c.Build == nil || c.DataDir == "" {
+	if c.Publishing == nil || c.Publishing.DB == nil || c.Publishing.Security == nil || c.Targets == nil || c.CapacityFingerprint == nil || c.Builder == nil && c.Build == nil || c.DataDir == "" {
 		return apierr.New(503, "CANDIDATE_UNAVAILABLE", "发布候选服务尚未配置完整")
 	}
 	return nil
@@ -344,9 +343,6 @@ func (c *CandidateService) Prepare(ctx context.Context, actor *security.Principa
 	if _, e = s.ValidateGrant(ctx, req.PublicationGrantID); e != nil {
 		return nil, e
 	}
-	if e = c.CheckBundleScan(ctx, bundle); e != nil {
-		return nil, e
-	}
 	output, e := filepath.Abs(filepath.Join(c.DataDir, "releases", input.OperationID))
 	if e != nil {
 		return nil, e
@@ -381,9 +377,6 @@ func (c *CandidateService) Prepare(ctx context.Context, actor *security.Principa
 	}
 	if verified.Manifest.BundleSHA256 != bundleDigest || verified.Manifest.Generation != num(bundle, "generation") {
 		return nil, candidateConflict()
-	}
-	if e = c.CheckBundleScan(ctx, bundle); e != nil {
-		return nil, e
 	}
 	currentTargets, e := c.targets(ctx, input.Targets)
 	if e != nil {
@@ -469,9 +462,6 @@ func (c *CandidateService) currentFingerprint(ctx context.Context, row database.
 	actualHash, _ := candidateHash(artifact.Manifest)
 	if frozenHash != actualHash {
 		return "", candidateConflict()
-	}
-	if e = c.CheckBundleScan(ctx, bundle); e != nil {
-		return "", e
 	}
 	targets, e := c.targets(ctx, req.Input.Targets)
 	if e != nil {
@@ -574,9 +564,6 @@ func (c *CandidateService) Deploy(ctx context.Context, actor *security.Principal
 				return apierr.New(409, "DEPLOYMENT_UNKNOWN", "此目标仍有发布结果待核对，请先核对原发布")
 			}
 		}
-		if e = c.CheckBundleScan(ctx, bundle); e != nil {
-			return e
-		}
 		for _, item := range objects(get(bundle, "contents")) {
 			if _, e = s.DB.Exec(ctx, "UPDATE contents SET selected_revision=? WHERE id=?", num(item, "revision"), str(item, "id")); e != nil {
 				return e
@@ -664,11 +651,6 @@ func (c *CandidateService) ValidatePreview(ctx context.Context, id string) error
 	}
 	if _, e = c.Publishing.ValidateGrant(ctx, req.PublicationGrantID); e != nil {
 		return e
-	}
-	if c.CheckBundleScan != nil {
-		if e = c.CheckBundleScan(ctx, bundle); e != nil {
-			return e
-		}
 	}
 	baseline, e := c.baseline(ctx, bundle)
 	if e != nil {

@@ -205,7 +205,7 @@ func (s *Service) Diagnose(ctx context.Context, p *security.Principal, runbookID
 		r.NextChecks = []string{"核对需要公开的修订与实际目标内容；如需公开，再准备发布计划"}
 	case "upload-stuck", "asset-not-visible":
 		collect("asset_uploads", `SELECT id,state,size,expires_at,(SELECT count(*) FROM asset_parts p WHERE p.upload_id=u.id) received_parts FROM asset_uploads u WHERE id=? OR source_id=? OR source_id IN(SELECT source_id FROM asset_versions WHERE id=? OR id IN(SELECT version_id FROM asset_jobs WHERE id=?)) ORDER BY created_at DESC LIMIT 20`, id, id, id, id)
-		collect("asset_sources", `SELECT id,revision,scan_state,size,archived FROM asset_sources WHERE id=? OR id IN(SELECT source_id FROM asset_uploads WHERE id=?) OR id IN(SELECT source_id FROM asset_versions WHERE id=? OR id IN(SELECT version_id FROM asset_jobs WHERE id=?)) LIMIT 20`, id, id, id, id)
+		collect("asset_sources", `SELECT id,revision,size,archived FROM asset_sources WHERE id=? OR id IN(SELECT source_id FROM asset_uploads WHERE id=?) OR id IN(SELECT source_id FROM asset_versions WHERE id=? OR id IN(SELECT version_id FROM asset_jobs WHERE id=?)) LIMIT 20`, id, id, id, id)
 		collect("asset_versions", `SELECT id,state,created_at FROM asset_versions WHERE source_id=? OR id=? OR id IN(SELECT version_id FROM asset_jobs WHERE id=?) OR source_id IN(SELECT source_id FROM asset_uploads WHERE id=?) LIMIT 20`, id, id, id, id)
 		collect("asset_jobs", `SELECT j.id,j.state,j.progress,j.attempts,j.updated_at FROM asset_jobs j JOIN asset_versions v ON v.id=j.version_id WHERE v.source_id=? OR v.id=? OR j.id=? OR v.source_id IN(SELECT source_id FROM asset_uploads WHERE id=?) LIMIT 20`, id, id, id, id)
 		collect("asset_delivery", `SELECT f.id,f.role,f.remote_verified,f.size,f.storage_id FROM asset_files f JOIN asset_versions v ON v.id=f.version_id WHERE v.source_id=? OR v.id=? OR v.id IN(SELECT version_id FROM asset_jobs WHERE id=?) OR v.source_id IN(SELECT source_id FROM asset_uploads WHERE id=?) LIMIT 40`, id, id, id, id)
@@ -222,9 +222,9 @@ func (s *Service) Diagnose(ctx context.Context, p *security.Principal, runbookID
 		r.UnavailableChecks = append(r.UnavailableChecks, "provider_lookup", "public_target_artifact")
 		r.NextChecks = []string{"未知结果先核对原部署；仅在失败状态和目标代次允许时重试"}
 	case "build-queued":
-		collect("executor_queue", "SELECT id,kind,state,attempt,created_at,updated_at FROM go_executor_tasks WHERE (?='' OR id=?) ORDER BY created_at DESC LIMIT 30", id, id)
+		collect("executor_queue", "SELECT id,kind,state,created_at,updated_at FROM go_executor_tasks WHERE (?='' OR id=?) ORDER BY created_at DESC LIMIT 30", id, id)
 		collect("build_jobs", "SELECT id,state,attempts,lease_until,next_attempt FROM jobs WHERE (?='' OR id=? OR release_id=?) ORDER BY next_attempt LIMIT 30", id, id, id)
-		r.UnavailableChecks = append(r.UnavailableChecks, "executor_connection", "host_cpu_memory_disk", "pinned_image_availability")
+		r.UnavailableChecks = append(r.UnavailableChecks, "host_cpu_memory_disk", "pinned_image_availability")
 		r.NextChecks = []string{"通过维护入口核对执行器连接、准入资源与绑定镜像"}
 	case "admin-unavailable":
 		collect("database_probe", "SELECT count(*) count FROM go_schema_migrations")

@@ -20,8 +20,8 @@ type InputManifest struct {
 	Files         []InputFile `json:"files"`
 }
 
-// CreateInput never puts binary files into JSON. Open handles are retained for
-// the digest and copy; the controller and executor recheck every digest.
+// CreateInput never puts binary files into JSON. The local worker rechecks every
+// digest before a processor sees the bytes.
 func CreateInput(destination, kind string, paths map[string]string) error {
 	limits := map[string]int64{}
 	names := []string{}
@@ -44,19 +44,6 @@ func CreateInput(destination, kind string, paths map[string]string) error {
 		limits["inspect.json"] = 64 << 10
 		limits["source.bin"] = 200 << 20
 		names = []string{"inspect.json", "source.bin"}
-	case "scan":
-		limits["scan.json"] = 64 << 10
-		limits["source.bin"] = 200 << 20
-		names = []string{"scan.json", "source.bin"}
-	case "upload":
-		limits["upload.json"] = 2 << 20
-		limits["artifact.zip"] = 600 << 20
-		limits["source.bin"] = 200 << 20
-		if _, exists := paths["artifact.zip"]; exists {
-			names = []string{"upload.json", "artifact.zip"}
-		} else {
-			names = []string{"upload.json", "source.bin"}
-		}
 	default:
 		return errors.New("unsupported executor input kind")
 	}

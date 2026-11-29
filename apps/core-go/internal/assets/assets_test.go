@@ -26,7 +26,6 @@ import (
 type controlledExecutor struct {
 	s     *Service
 	kind  map[string]string
-	scan  string
 	calls map[string]int
 	run   func(context.Context, string, string) (string, error)
 }
@@ -46,7 +45,7 @@ func (e *controlledExecutor) EnqueueLinked(ctx context.Context, kind, input stri
 	}
 	e.kind[id] = kind
 	err = e.s.DB.Tx(ctx, func(ctx context.Context) error {
-		_, err := e.s.DB.Exec(ctx, `INSERT INTO go_executor_tasks(id,kind,input_path,input_digest,executor_digest,resource_revision,instance_id,epoch,attempt,fence,execution_key,state,created_at,updated_at) VALUES(?,?,?,'test','test','test','test','test',1,1,?,'queued',?,?)`, id, kind, target, id, database.Now(), database.Now())
+		_, err := e.s.DB.Exec(ctx, `INSERT INTO go_executor_tasks(id,kind,input_path,input_digest,state,created_at,updated_at) VALUES(?,?,?,'test','queued',?,?)`, id, kind, target, database.Now(), database.Now())
 		if err != nil {
 			return err
 		}
@@ -68,8 +67,6 @@ func (e *controlledExecutor) Await(ctx context.Context, id string) (string, erro
 	switch kind {
 	case "inspect":
 		result = protocol.InspectResult{MIME: "application/pdf", Ext: "pdf"}
-	case "scan":
-		result = protocol.ScanResult{State: e.scan, Version: "synthetic-test-signatures", Message: "受控扫描结果"}
 	default:
 		return "", fmt.Errorf("unexpected controlled executor %s", kind)
 	}
@@ -113,7 +110,7 @@ func newAssetFixture(t *testing.T) (*Service, *security.Principal, *controlledEx
 	if _, e = store.Default(ctx, p, policy["id"].(string), map[string]any{"operationId": database.MustID(), "baseRevision": 1}); e != nil {
 		t.Fatal(e)
 	}
-	ex := &controlledExecutor{kind: map[string]string{}, calls: map[string]int{}, scan: "clean"}
+	ex := &controlledExecutor{kind: map[string]string{}, calls: map[string]int{}}
 	s := New(db, auth, store, Options{Root: filepath.Join(root, "assets"), ImageProcessorVersion: "controlled-test-image", Executors: ex, Available: func(string) bool { return true }})
 	ex.s = s
 	return s, p, ex
@@ -137,7 +134,7 @@ func uploadPDF(t *testing.T, s *Service, p *security.Principal, data []byte) map
 	}
 	return receipt
 }
-func TestUploadDurabilityScanPolicyAndBundle(t *testing.T) {
+func TestUploadDurabilityInspectionAndBundle(t *testing.T) {
 	s, p, ex := newAssetFixture(t)
 	ctx := context.Background()
 	data := []byte("%PDF-1.7\nSynthetic upload bytes\n%%EOF\n")
@@ -150,12 +147,12 @@ func TestUploadDurabilityScanPolicyAndBundle(t *testing.T) {
 	if e != nil || r["state"] != "ready" {
 		t.Fatalf("receipt %v %v", r, e)
 	}
-	if ex.calls["scan"] != 0 || ex.calls["inspect"] != 1 {
-		t.Fatalf("policy off calls %v", ex.calls)
+	if ex.calls["inspect"] != 1 {
+		t.Fatalf("inspection calls %v", ex.calls)
 	}
 	source, e := s.Source(ctx, r["sourceId"].(string))
-	if e != nil || source.String("scan_state") != "skipped-policy" {
-		t.Fatalf("scan state %v %v", source, e)
+	if e != nil || source.String("kind") != "pdf" {
+		t.Fatalf("source %v %v", source, e)
 	}
 	again, e := s.CompleteUpload(ctx, p, r["id"].(string))
 	if e != nil || again["sourceId"] != r["sourceId"] {
@@ -206,75 +203,6 @@ func TestUploadDurabilityScanPolicyAndBundle(t *testing.T) {
 	}
 	if e = s.VerifyBackupFiles(ctx, s.Root()); e == nil {
 		t.Fatal("corrupted backup accepted")
-	}
-}
-func TestMandatoryScanFrozenAndRejectedCannotBypass(t *testing.T) {
-	s, p, ex := newAssetFixture(t)
-	ctx := context.Background()
-	policy, e := s.ScanPolicy(ctx)
-	if e != nil {
-		t.Fatal(e)
-	}
-	input := map[string]any{"operationId": database.MustID(), "baseRevision": policy.Revision, "enabled": true}
-	on, e := s.SetScanPolicy(ctx, p, input)
-	if e != nil {
-		t.Fatal(e)
-	}
-	again, e := s.SetScanPolicy(ctx, p, input)
-	if e != nil || again.Revision != on.Revision {
-		t.Fatal("policy replay", e)
-	}
-	r := uploadPDF(t, s, p, []byte("%PDF-1.7\nblocked fixture\n%%EOF"))
-	if _, e = s.SetScanPolicy(ctx, p, map[string]any{"operationId": database.MustID(), "baseRevision": on.Revision, "enabled": false}); e != nil {
-		t.Fatal(e)
-	}
-	ex.scan = "rejected"
-	if _, e = s.RunJob(ctx, r["jobId"].(string)); e != nil {
-		t.Fatal(e)
-	}
-	source, e := s.Source(ctx, r["sourceId"].(string))
-	if e != nil || source.String("scan_state") != "rejected" || ex.calls["scan"] != 1 {
-		t.Fatalf("mandatory frozen lost %v %v", source, e)
-	}
-	job, e := s.Job(ctx, p, r["jobId"].(string))
-	if e != nil || job["state"] != "failed" {
-		t.Fatalf("rejected job %v %v", job, e)
-	}
-	if _, e = s.RetryJob(ctx, p, r["jobId"].(string), false); e != nil {
-		t.Fatal(e)
-	}
-	ex.scan = "clean"
-	if _, e = s.RunJob(ctx, r["jobId"].(string)); e != nil {
-		t.Fatal(e)
-	}
-	job, e = s.Job(ctx, p, r["jobId"].(string))
-	if e != nil || job["state"] != "failed" || ex.calls["scan"] != 1 {
-		t.Fatal("ordinary retry cleared rejection", job, e)
-	}
-	setAttachmentPolicy(t, s, p, true)
-	rescanned, e := s.Rescan(ctx, p, r["sourceId"].(string), scanInput(t, s, r["sourceId"].(string)))
-	if e != nil {
-		t.Fatal(e)
-	}
-	if _, e = s.RunRescan(ctx, rescanned.(map[string]any)["id"].(string)); e != nil {
-		t.Fatal(e)
-	}
-	if _, e = s.RetryJob(ctx, p, r["jobId"].(string), false); e != nil {
-		t.Fatal(e)
-	}
-	if _, e = s.RunJob(ctx, r["jobId"].(string)); e != nil {
-		t.Fatal(e)
-	}
-	job, e = s.Job(ctx, p, r["jobId"].(string))
-	if e != nil || job["state"] != "ready" || ex.calls["scan"] != 2 {
-		t.Fatalf("explicit owner rescan %v %v", job, e)
-	}
-	if _, e = s.DB.Exec(ctx, "DELETE FROM asset_scan_bindings WHERE entity_type='version'"); e != nil {
-		t.Fatal(e)
-	}
-	historical, e := s.scanBinding(ctx, "version", job["versionId"].(string))
-	if e != nil || !historical.Enabled {
-		t.Fatal("historical scan bypass", e)
 	}
 }
 func TestUploadCancellationAndSymlinkBoundary(t *testing.T) {

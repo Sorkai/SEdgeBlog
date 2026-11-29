@@ -43,13 +43,8 @@ type LegacyImageRequest struct {
 	Recipe           ImageRecipe `json:"recipe"`
 }
 type InspectRequest struct {
-	SchemaVersion      int    `json:"schemaVersion"`
-	Kind               string `json:"kind"`
-	ScanPolicyRevision int64  `json:"scanPolicyRevision"`
-}
-type ScanRequest struct {
-	SchemaVersion      int   `json:"schemaVersion"`
-	ScanPolicyRevision int64 `json:"scanPolicyRevision"`
+	SchemaVersion int    `json:"schemaVersion"`
+	Kind          string `json:"kind"`
 }
 type ImageFile struct {
 	Name   string `json:"name"`
@@ -74,12 +69,6 @@ type InspectResult struct {
 	Playable   bool   `json:"playable"`
 	Width      *int   `json:"width"`
 	Height     *int   `json:"height"`
-	PeakRSSKiB int64  `json:"peakRssKiB"`
-}
-type ScanResult struct {
-	State      string `json:"state"`
-	Version    string `json:"version"`
-	Message    string `json:"message"`
 	PeakRSSKiB int64  `json:"peakRssKiB"`
 }
 

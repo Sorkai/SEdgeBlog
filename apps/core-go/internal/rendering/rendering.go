@@ -10,6 +10,7 @@ import (
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/apierr"
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/database"
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/executor"
+	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/version"
 	"io"
 	"os"
 	"path/filepath"
@@ -28,11 +29,9 @@ type referenceResult struct {
 }
 
 func (s *Service) key(format, body string) string {
-	digest := ""
-	if s.Executors != nil {
-		digest = s.Executors.Bindings["render"].ExecutorDigest
-	}
-	h := sha256.Sum256([]byte("media-references\x00" + digest + "\x00" + format + "\x00" + body))
+	// The renderer ships with the core, so its identity is the release itself.
+	// Cache entries therefore never outlive a binary that could read them.
+	h := sha256.Sum256([]byte("media-references\x00" + version.Version + "\x00" + format + "\x00" + body))
 	return hex.EncodeToString(h[:])
 }
 func (s *Service) References(ctx context.Context, format, body string) ([]string, error) {

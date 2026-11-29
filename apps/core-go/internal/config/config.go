@@ -2,9 +2,7 @@ package config
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -70,7 +68,7 @@ func load(maintenance bool) (Config, error) {
 	if maintenance {
 		c.Resources, e = resources.Preset("compact")
 	} else {
-		c.Resources, e = resources.Resolve(resourceBytes, env, false)
+		c.Resources, e = resources.Resolve(resourceBytes, env)
 	}
 	if e != nil {
 		return c, e
@@ -163,21 +161,9 @@ func load(maintenance bool) (Config, error) {
 	if e = c.SetPaths(c.Database, ""); e != nil {
 		return c, e
 	}
-	c.HTTP.Updates = httpapi.UpdateOptions{InstanceID: os.Getenv("SEDGE_UPDATE_INSTANCE_ID"), Epoch: os.Getenv("SEDGE_UPDATE_INSTALLATION_EPOCH"), Generation: os.Getenv("SEDGE_UPDATE_GENERATION"), Version: version.Version, Platform: os.Getenv("SEDGE_UPDATE_PLATFORM"), GateFile: os.Getenv("SEDGE_UPDATE_GATE_FILE"), SecretFile: os.Getenv("SEDGE_UPDATE_SECRET_FILE"), ResourceRevision: c.Resources.Revision(), ConfigRevision: c.Resources.Revision()}
-	if socket := os.Getenv("SEDGE_UPDATE_SOCKET"); socket != "" {
-		if c.HTTP.Updates.InstanceID == "" || c.HTTP.Updates.Epoch == "" || c.HTTP.Updates.SecretFile == "" || c.HTTP.Updates.GateFile == "" {
-			return c, errors.New("incomplete managed update configuration")
-		}
-		paths := map[string]string{}
-		for _, key := range []string{"SEDGE_RESOURCES_FILE", "SEDGE_EXECUTORS_FILE", "SEDGE_TARGETS_FILE"} {
-			paths[key] = os.Getenv(key)
-		}
-		effectiveResourceRevision := c.Resources.Revision()
-		c.HTTP.Updates.ReadConfigRevision = func() (string, error) { return updateConfigurationRevision(paths, effectiveResourceRevision) }
-		if _, e = c.HTTP.Updates.ReadConfigRevision(); e != nil {
-			return c, e
-		}
-		c.HTTP.Updates.Caller = updater.NewClient(socket, c.HTTP.Updates.SecretFile, c.HTTP.Updates.InstanceID, c.HTTP.Updates.Epoch)
+	c.HTTP.Updates = httpapi.UpdateOptions{Version: version.Version, Repository: fallback("SEDGE_IMAGE_REPO", "docker.cnb.cool/sorkai/sedgeblog/sedge-core")}
+	if socket := os.Getenv("SEDGE_UPDATER_SOCKET"); socket != "" {
+		c.HTTP.Updates.Client = updater.NewClient(socket)
 	}
 	return c, nil
 }
@@ -204,7 +190,7 @@ func (c *Config) SetPaths(databasePath, dataOverride string) error {
 	c.HTTP.DataDir = data
 	c.HTTP.ThemeRoot = fallback("SEDGE_THEME_ROOT", filepath.Join(data, "themes"))
 	c.HTTP.BuiltinThemeRoot = fallback("SEDGE_BUILTIN_THEME_ROOT", filepath.Join(codeRoot, "themes"))
-	c.HTTP.ThemeRuntimeDigest = os.Getenv("SEDGE_THEME_RUNTIME_DIGEST")
+	c.HTTP.ThemeRuntimeDigest = LoadRuntimeDigest(resolveBinary("SEDGE_NODE_BIN", "node"), codeRoot)
 	c.HTTP.AdminDir = fallback("SEDGE_ADMIN_DIR", filepath.Join(codeRoot, "apps", "admin", "dist"))
 	c.HTTP.Storage.AdminOrigin = fallback("SEDGE_ADMIN_ORIGIN", "http://localhost:3000")
 	c.HTTP.Storage.SecretsFile = fallback("SEDGE_STORAGE_SECRETS_FILE", filepath.Join(filepath.Dir(c.Database), "..", "keys", "storage-secrets.json"))
@@ -212,7 +198,7 @@ func (c *Config) SetPaths(databasePath, dataOverride string) error {
 	c.HTTP.Storage.PrivateCIDRs = os.Getenv("SEDGE_STORAGE_PRIVATE_CIDRS")
 	c.HTTP.Storage.Keyring = LoadKeyring
 	c.HTTP.Assets.Root = c.HTTP.Storage.AssetRoot
-	c.HTTP.Assets.ImageProcessorVersion = os.Getenv("SEDGE_IMAGE_PROCESSOR_VERSION")
+	c.HTTP.Assets.ImageProcessorVersion = ProbeImageProcessor(resolveBinary("SEDGE_IMAGE_BIN", "sedge-image"))
 	c.HTTP.Assets.AVIF = os.Getenv("SEDGE_ASSET_AVIF") == "1" || os.Getenv("SEDGE_ASSET_AVIF") == "true"
 	c.HTTP.Operations = operations.Options{DataDir: data, CodeRoot: codeRoot, RuntimeStore: fallback("SEDGE_THEME_RUNTIME_STORE", filepath.Join(filepath.Dir(data), "theme-runtimes")), Remote: func(context.Context) (operations.BackupRemote, error) {
 		return operations.NewBackupRemote(operations.RemoteOptions{AccessKeyID: os.Getenv("SEDGE_BACKUP_OSS_ACCESS_KEY_ID"), AccessKeySecret: os.Getenv("SEDGE_BACKUP_OSS_ACCESS_KEY_SECRET"), Bucket: os.Getenv("SEDGE_BACKUP_OSS_BUCKET"), Endpoint: os.Getenv("SEDGE_BACKUP_OSS_ENDPOINT"), Region: fallback("SEDGE_BACKUP_OSS_REGION", "cn-shanghai"), Prefix: os.Getenv("SEDGE_BACKUP_OSS_PREFIX"), MediaBucket: os.Getenv("OSS_BUCKET")})
@@ -292,31 +278,4 @@ func LoadKeyring(ctx context.Context) (security.Keyring, error) {
 		return unavailable()
 	}
 	return ring, nil
-}
-
-func updateConfigurationRevision(paths map[string]string, effectiveResources string) (string, error) {
-	hashes := map[string]string{"effectiveResources": effectiveResources}
-	for key, path := range paths {
-		if path == "" {
-			hashes[key] = "absent"
-			continue
-		}
-		f, e := os.Open(path)
-		if e != nil {
-			return "", errors.New("managed configuration unavailable")
-		}
-		raw, e := io.ReadAll(io.LimitReader(f, (8<<20)+1))
-		f.Close()
-		if e != nil || len(raw) > 8<<20 {
-			return "", errors.New("managed configuration invalid")
-		}
-		h := sha256.Sum256(raw)
-		hashes[key] = hex.EncodeToString(h[:])
-	}
-	raw, e := json.Marshal(hashes)
-	if e != nil {
-		return "", e
-	}
-	h := sha256.Sum256(raw)
-	return hex.EncodeToString(h[:]), nil
 }
