@@ -413,3 +413,74 @@ func TestNewClientBlocksMetadataProxyAndRedirects(t *testing.T) {
 		t.Fatal("expected redirect to be rejected")
 	}
 }
+
+func TestMetadataTargetPredicate(t *testing.T) {
+	cases := []struct {
+		host    string
+		blocked bool
+	}{
+		{"169.254.169.254", true},
+		{"169.254.0.1", true},
+		{"100.100.100.200", true},
+		{"100.100.100.201", false},
+		{"fe80::1", true},
+		{"fd00:ec2::254", true},
+		{"fd00:ec2::253", false},
+		{"::ffff:169.254.169.254", true},
+		{"metadata.google.internal", true},
+		{"METADATA.GOOGLE.INTERNAL", true},
+		{"api.baidu.com", false},
+		{"api.indexnow.org", false},
+		{"8.8.8.8", false},
+		{"127.0.0.1", false},
+		{"10.0.0.1", false},
+	}
+	for _, tc := range cases {
+		if got := isMetadataHost(tc.host); got != tc.blocked {
+			t.Errorf("isMetadataHost(%q) = %v, want %v", tc.host, got, tc.blocked)
+		}
+	}
+	if isBlockedMetadataIP(nil) {
+		t.Error("nil IP must not be treated as metadata")
+	}
+}
+
+func TestNewClientBlocksMetadataAddressAtDial(t *testing.T) {
+	client, err := NewClient(EngineBaidu, Settings{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport, ok := client.Transport.(*http.Transport)
+	if !ok || transport.DialContext == nil {
+		t.Fatal("client transport lost its dialer")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	conn, dialErr := transport.DialContext(ctx, "tcp", "169.254.169.254:80")
+	if conn != nil {
+		conn.Close()
+	}
+	if dialErr == nil || !strings.Contains(dialErr.Error(), "安全策略拒绝") {
+		t.Fatalf("metadata address reached the dialer: %v", dialErr)
+	}
+	if ctx.Err() != nil {
+		t.Fatalf("dial was not rejected before the timeout: %v", ctx.Err())
+	}
+}
+
+func TestNewClientAllowsOrdinaryAddressAtDial(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer server.Close()
+	client, err := NewClient(EngineBaidu, Settings{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport := client.Transport.(*http.Transport)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	conn, dialErr := transport.DialContext(ctx, "tcp", strings.TrimPrefix(server.URL, "http://"))
+	if dialErr != nil {
+		t.Fatalf("ordinary loopback address was blocked: %v", dialErr)
+	}
+	_ = conn.Close()
+}

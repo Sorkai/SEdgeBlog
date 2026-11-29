@@ -29,6 +29,7 @@ import {
   newSession,
   getSession,
   accountId,
+  hash,
 } from '../apps/server/src/auth.ts';
 import {
   initSecurity,
@@ -47,7 +48,10 @@ import {
   assertSecurityReady,
   enqueueSecurityMail,
 } from '../apps/server/src/security.ts';
-import { registerSecurityRoutes } from '../apps/server/src/security-routes.ts';
+import {
+  registerSecurityRoutes,
+  requestNetwork,
+} from '../apps/server/src/security-routes.ts';
 import { runSecurityJobs } from '../apps/server/src/security-jobs.ts';
 import { recoverAccount } from '../tools/recover-account.ts';
 import { AppError } from '../apps/server/src/errors.ts';
@@ -1588,6 +1592,84 @@ test('actor resolution initializes an account created after startup but never pr
     db.close();
   }
 });
+function networkContext(remote: string | undefined, forwarded?: string) {
+  return {
+    env: {
+      incoming: {
+        socket: remote === undefined ? undefined : { remoteAddress: remote },
+      },
+    },
+    req: {
+      header: (name: string) =>
+        name.toLowerCase() === 'x-forwarded-for' ? forwarded : undefined,
+    },
+  } as any;
+}
+
+function withNetworkEnv(
+  env: { trustProxy?: string; cidrs?: string },
+  run: () => void,
+) {
+  const keys = ['TRUST_PROXY', 'TRUSTED_PROXY_CIDRS'] as const;
+  const saved = keys.map((key) => process.env[key]);
+  try {
+    for (const key of keys) delete process.env[key];
+    if (env.trustProxy !== undefined) process.env.TRUST_PROXY = env.trustProxy;
+    if (env.cidrs !== undefined) process.env.TRUSTED_PROXY_CIDRS = env.cidrs;
+    run();
+  } finally {
+    keys.forEach((key, index) => {
+      const value = saved[index];
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    });
+  }
+}
+
+const networkHash = (ip: string) => hash(ip).slice(0, 16);
+
+test('requestNetwork fails closed on untrusted and missing peers', () => {
+  // TRUST_PROXY off: the socket address always wins, the header is ignored.
+  withNetworkEnv({}, () => {
+    assert.equal(
+      requestNetwork(networkContext('1.2.3.4', '9.9.9.9')),
+      networkHash('1.2.3.4'),
+    );
+  });
+  withNetworkEnv({ trustProxy: '1' }, () => {
+    // A public direct peer must not be able to spoof X-Forwarded-For.
+    assert.equal(
+      requestNetwork(networkContext('1.2.3.4', '9.9.9.9')),
+      networkHash('1.2.3.4'),
+    );
+    // A missing peer is not a reason to trust the header.
+    assert.equal(requestNetwork(networkContext(undefined, '9.9.9.9')), 'direct');
+    // Loopback and RFC1918 peers are the reverse proxy itself.
+    assert.equal(
+      requestNetwork(networkContext('127.0.0.1', '9.9.9.9')),
+      networkHash('9.9.9.9'),
+    );
+    assert.equal(
+      requestNetwork(
+        networkContext('::ffff:172.18.0.2', '1.1.1.1, 203.0.113.42, 10.0.0.5'),
+      ),
+      networkHash('203.0.113.42'),
+      'rightmost untrusted hop wins after skipping trusted proxies',
+    );
+  });
+  // Explicit CIDRs extend the trusted set but do not trust everyone else.
+  withNetworkEnv({ trustProxy: '1', cidrs: '203.0.113.8/32' }, () => {
+    assert.equal(
+      requestNetwork(networkContext('203.0.113.8', '9.9.9.9')),
+      networkHash('9.9.9.9'),
+    );
+    assert.equal(
+      requestNetwork(networkContext('203.0.113.9', '9.9.9.9')),
+      networkHash('203.0.113.9'),
+    );
+  });
+});
+
 test.after(() => {
   rmSync(dir, { recursive: true, force: true });
   delete process.env.SEDGE_SECURITY_KEYRING_FILE;

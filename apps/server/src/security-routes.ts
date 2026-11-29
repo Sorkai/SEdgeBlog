@@ -184,9 +184,11 @@ function isTrustedProxyIP(raw: string): boolean {
 export function requestNetwork(c: any) {
   const peer = normalizeIP(peerAddress(c));
   let ip = peer;
-  // Fail-closed: when a real TCP peer exists, only honor XFF if the peer is a
-  // trusted proxy (defaulting to loopback + RFC1918, or TRUSTED_PROXY_CIDRS).
-  if (process.env.TRUST_PROXY === '1' && (!peer || isTrustedProxyIP(peer))) {
+  // Fail-closed: X-Forwarded-For is honored only when the direct TCP peer is a
+  // trusted proxy (loopback + RFC1918 by default, or TRUSTED_PROXY_CIDRS).
+  // A missing peer must not fall back to trusting the header, otherwise the
+  // header becomes spoofable again. Matches Go's resolveClientIP.
+  if (process.env.TRUST_PROXY === '1' && peer && isTrustedProxyIP(peer)) {
     const hops = String(c.req.header('x-forwarded-for') || '')
       .split(',')
       .map((s) => normalizeIP(s))
