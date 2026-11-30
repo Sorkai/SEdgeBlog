@@ -65,10 +65,6 @@ type Options struct {
 	Operations                                               operations.Options
 }
 type App struct {
-	themeUpdateMu      sync.Mutex
-	updateNonceMu      sync.Mutex
-	updateNonceCount   int
-	updateNonceCleaned time.Time
 	originMu           sync.Mutex
 	allowedCached      map[string]bool
 	allowedCachedUntil time.Time

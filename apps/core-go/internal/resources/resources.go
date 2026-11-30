@@ -242,7 +242,7 @@ func (c Config) Validate() error {
 		return fmt.Errorf("invalid core CPU limit")
 	}
 	if c.Core.GoMemoryTarget <= 0 || c.Core.GoMemoryTarget >= c.Core.Memory {
-		return fmt.Errorf("Go soft target must leave native memory headroom")
+		return fmt.Errorf("go soft target must leave native memory headroom")
 	}
 	if c.Core.MaxRequests < 1 || c.Core.MaxRequests > 65536 {
 		return fmt.Errorf("invalid core request limit")
@@ -378,9 +378,8 @@ func ComposeOverride(c Config) ([]byte, error) {
 		"x-sedge-resources": map[string]any{"schemaVersion": 1, "profile": c.Profile, "revision": c.Revision()},
 		"services": map[string]any{
 			"core": map[string]any{
-				"mem_limit":     int64(c.Core.Memory),
-				"memswap_limit": int64(c.Core.Memory),
-				"cpus":          strconv.FormatFloat(c.Core.CPU, 'f', -1, 64),
+				"mem_limit": int64(c.Core.Memory),
+				"cpus":      strconv.FormatFloat(c.Core.CPU, 'f', -1, 64),
 				"environment": map[string]string{
 					"GOMEMLIMIT": HumanBytes(c.Core.GoMemoryTarget),
 					"GOMAXPROCS": strconv.Itoa(int(math.Ceil(c.Core.CPU))),

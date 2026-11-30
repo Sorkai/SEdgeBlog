@@ -11,7 +11,9 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -48,15 +50,16 @@ type Options struct {
 }
 
 type Manager struct {
-	DB       *database.Store
-	Root     string
-	Options  Options
-	nodeOnce sync.Once
-	nodeErr  error
-	mediaOK  bool
-	mediaErr error
-	running  map[string]int
-	mu       sync.Mutex
+	DB        *database.Store
+	Root      string
+	Options   Options
+	nodeOnce  sync.Once
+	nodeErr   error
+	mediaOnce sync.Once
+	mediaOK   bool
+	mediaErr  error
+	running   map[string]int
+	mu        sync.Mutex
 }
 
 func New(db *database.Store, options Options) *Manager {
@@ -106,26 +109,32 @@ func (m *Manager) Available(kind string) bool {
 }
 
 func (m *Manager) checkMedia() {
-	if m.mediaOK || m.mediaErr != nil {
-		return
-	}
-	path := m.Options.Media
-	if path == "" {
-		m.mediaErr = errors.New("media processor not configured")
-		return
-	}
-	resolved, err := executable(path)
-	if err != nil {
-		m.mediaErr = err
-		return
-	}
-	m.Options.Media = resolved
-	m.mediaOK = true
+	m.mediaOnce.Do(func() {
+		path := m.Options.Media
+		if path == "" {
+			m.mediaErr = errors.New("media processor not configured")
+			return
+		}
+		resolved, err := executable(path)
+		if err != nil {
+			m.mediaErr = err
+			return
+		}
+		m.Options.Media = resolved
+		m.mediaOK = true
+	})
 }
 
 func executable(path string) (string, error) {
 	if path == "" {
 		return "", errors.New("binary missing")
+	}
+	if !filepath.IsAbs(path) && !strings.ContainsRune(path, filepath.Separator) {
+		lookedUp, err := exec.LookPath(path)
+		if err != nil {
+			return "", errors.New("binary unavailable")
+		}
+		path = lookedUp
 	}
 	resolved, err := filepath.Abs(path)
 	if err != nil {

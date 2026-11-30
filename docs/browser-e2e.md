@@ -32,12 +32,12 @@ npx playwright test tests/browser/specs/draft-recovery.spec.ts
 
 | 进程     | 命令                                                                                      | 与开发环境的差别                                                                 |
 | -------- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| 兼容核心 | `npx tsx apps/server/src/index.ts`（`npm run dev` 同一入口，去掉文件监听）                | `SEDGE_DB`/`SEDGE_DATA_DIR` 指向 `.local/e2e-runtime/`，`SEDGE_DISABLE_WORKER=1` |
+| Go 核心  | `bash tools/e2e/core.sh`（按需编译 `sedge`、`setup` 种子并 `serve`）                     | `SEDGE_DB`/`SEDGE_DATA_DIR` 指向 `.local/e2e-runtime/`                           |
 | 工作台   | `npm run dev -w @sedge/admin -- --port 5173 --strictPort`（`npm run dev:admin` 同一脚本） | 端口固定，占用时立刻失败而不是悄悄换端口                                         |
 
-首号账号沿用现有 API 回归夹具的做法（`tests/core.test.ts`、`tests/collaboration.test.ts`）：用真实 schema 打开数据库、用真实 `passwordHash` 写入唯一的管理员，再由真实 `initAuthorization` 把唯一管理员提升为 owner。密码是 `tests/browser/harness/paths.ts` 里的合成值，只存在于 `.local/` 下的临时数据库，不来自任何环境变量或真实凭据。环境变量按 `tests/installation-console-smoke.py` 的同一份拒绝清单过滤掉 `SEDGE_`/`OSS_`/`AWS_`/`CLOUDFLARE_`/`EDGEONE_`/`COS_`/`TENCENT_`/`SMTP_`，因此开发者 shell 里的存储配置不会进入套件。
+首号账号由 `tools/e2e/core.sh` 调用真实 `sedge setup` 写入唯一的管理员并初始化权限。密码是 `tests/browser/harness/paths.ts` 里的合成值，只存在于 `.local/` 下的临时数据库，不来自任何环境变量或真实凭据。环境变量按 `tests/installation-console-smoke.py` 的同一份拒绝清单过滤掉 `SEDGE_`/`OSS_`/`AWS_`/`CLOUDFLARE_`/`EDGEONE_`/`COS_`/`TENCENT_`/`SMTP_`，因此开发者 shell 里的存储配置不会进入套件。
 
-会话只有一次：全局准备阶段通过真实 `/api/auth/login` 建立一个会话并写入 `.local/e2e-artifacts/session.json`，各旅程把该 HttpOnly cookie 注入自己的上下文。原因是服务端按账号与按网络对登录限流（`apps/server/src/security-routes.ts` 的 `limit()`），每个旅程各登录一次会在矩阵跑到一半时被限流拒绝，那是与浏览器无关的限制。登录表单本身仍由 `tests/browser/specs/session.spec.ts` 完整驱动一次。
+会话只有一次：全局准备阶段通过真实 `/api/auth/login` 建立一个会话并写入 `.local/e2e-artifacts/session.json`，各旅程把该 HttpOnly cookie 注入自己的上下文。原因是服务端按账号与按网络对登录限流（Go 核心 `internal/security`），每个旅程各登录一次会在矩阵跑到一半时被限流拒绝，那是与浏览器无关的限制。登录表单本身仍由 `tests/browser/specs/session.spec.ts` 完整驱动一次。
 
 ## 覆盖的关键流程
 

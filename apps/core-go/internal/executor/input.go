@@ -24,7 +24,7 @@ type InputManifest struct {
 // digest before a processor sees the bytes.
 func CreateInput(destination, kind string, paths map[string]string) error {
 	limits := map[string]int64{}
-	names := []string{}
+	var names []string
 	switch kind {
 	case "render":
 		limits["render.json"] = 8 << 20

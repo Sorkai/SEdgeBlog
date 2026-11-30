@@ -3,8 +3,7 @@ package updaterhost
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -107,6 +106,17 @@ type Docker struct {
 	ComposeFile   string
 	Project       string
 	ContainerName string
+	Repository    string
+	RegistryUser  string
+	RegistryPass  string
+	ConfigDir     string
+}
+
+func (d *Docker) configDir() string {
+	if d.ConfigDir != "" {
+		return d.ConfigDir
+	}
+	return "/tmp/.docker"
 }
 
 func (d *Docker) run(ctx context.Context, timeout time.Duration, args ...string) (string, error) {
@@ -117,7 +127,7 @@ func (d *Docker) run(ctx context.Context, timeout time.Duration, args ...string)
 	command.Env = []string{
 		"PATH=/usr/local/bin:/usr/bin:/bin",
 		"HOME=/tmp",
-		"DOCKER_CONFIG=/tmp/.docker",
+		"DOCKER_CONFIG=" + d.configDir(),
 	}
 	var stdout, stderr bytes.Buffer
 	command.Stdout = &limitedWriter{buffer: &stdout, limit: 1 << 20}
@@ -149,8 +159,39 @@ func sanitize(message string) string {
 }
 
 func (d *Docker) Pull(ctx context.Context, image string) error {
+	if d.RegistryUser != "" {
+		repo := d.Repository
+		if repo == "" {
+			repo = image
+		}
+		if err := writeDockerAuthConfig(d.configDir(), repo, d.RegistryUser, d.RegistryPass); err != nil {
+			return err
+		}
+	}
 	_, err := d.run(ctx, 10*time.Minute, "pull", image)
 	return err
+}
+
+func writeDockerAuthConfig(configDir, repository, username, password string) error {
+	host, _, err := splitRepository(repository)
+	if err != nil {
+		return err
+	}
+	if err = os.MkdirAll(configDir, 0700); err != nil {
+		return err
+	}
+	payload := map[string]any{
+		"auths": map[string]any{
+			host: map[string]string{
+				"auth": base64.StdEncoding.EncodeToString([]byte(username + ":" + password)),
+			},
+		},
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	return atomicWrite(filepath.Join(configDir, "config.json"), append(raw, '\n'))
 }
 
 func (d *Docker) ComposeUp(ctx context.Context) error {
@@ -164,7 +205,24 @@ func (d *Docker) ContainerID(ctx context.Context) string {
 	if err != nil {
 		return ""
 	}
-	return strings.Split(out, "\n")[0]
+	return strings.TrimSpace(strings.Split(out, "\n")[0])
+}
+
+func (d *Docker) ImageID(ctx context.Context) string {
+	cid := d.ContainerID(ctx)
+	if cid == "" {
+		return ""
+	}
+	out, err := d.run(ctx, 30*time.Second, "inspect", "--format", "{{.Image}}", cid)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
+func (d *Docker) Tag(ctx context.Context, imageID, target string) error {
+	_, err := d.run(ctx, 30*time.Second, "tag", imageID, target)
+	return err
 }
 
 type limitedWriter struct {
@@ -292,18 +350,4 @@ func readHealthVersion(ctx context.Context, url string) (string, error) {
 		return "", errors.New("core health payload invalid")
 	}
 	return payload.Version, nil
-}
-
-func digestFile(path string) (string, int64, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return "", 0, err
-	}
-	defer file.Close()
-	hash := sha256.New()
-	size, err := io.Copy(hash, file)
-	if err != nil {
-		return "", 0, err
-	}
-	return hex.EncodeToString(hash.Sum(nil)), size, nil
 }

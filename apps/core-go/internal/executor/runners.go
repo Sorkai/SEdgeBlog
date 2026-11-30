@@ -1,11 +1,16 @@
 package executor
 
 import (
+	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/assets/protocol"
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/mediaprobe"
@@ -52,6 +57,10 @@ func (m *Manager) runMedia(ctx context.Context, kind, input, output string, spec
 		"HOME=" + work,
 		"TMPDIR=" + work,
 		"SEDGE_IMAGE_WORK=" + work,
+		"SEDGE_EXECUTOR_THREADS=1",
+		"VIPS_CONCURRENCY=1",
+		"GOMEMLIMIT=96MiB",
+		"MALLOC_ARENA_MAX=2",
 	}
 	if m.Options.FFprobe != "" {
 		env = append(env, "SEDGE_FFPROBE="+m.Options.FFprobe)
@@ -105,63 +114,59 @@ func (m *Manager) workRoot() string {
 	return m.Root
 }
 
-// ExtractInput reads the v2 manifest written by CreateInput and materialises the
-// declared files into directory. Digests are rechecked so a corrupted copy can
-// never reach a processor.
+// ExtractInput streams the v2 manifest written by CreateInput and materialises
+// each declared file into directory without loading the whole archive into
+// memory. Digests are rechecked so a corrupted copy can never reach a processor.
 func ExtractInput(input, directory string, limits map[string]int64) (map[string]string, error) {
-	manifest, payload, err := readManifest(input)
+	source, err := os.Open(input)
 	if err != nil {
 		return nil, err
+	}
+	defer func() { _ = source.Close() }()
+	reader := bufio.NewReaderSize(source, 65537)
+	line, err := reader.ReadBytes('\n')
+	if err != nil || len(line) > 65536 {
+		return nil, errors.New("executor input header invalid")
+	}
+	var manifest InputManifest
+	if json.Unmarshal(line, &manifest) != nil || manifest.SchemaVersion != 2 {
+		return nil, errors.New("executor input header invalid")
 	}
 	if len(manifest.Files) != len(limits) {
 		return nil, errors.New("executor input roles mismatch")
 	}
-	out := map[string]string{}
+	out := make(map[string]string, len(manifest.Files))
 	for _, file := range manifest.Files {
-		limit, ok := limits[file.Name]
-		if !ok || file.Size < 0 || file.Size > limit {
+		if file.Name == "" || file.Name != filepath.Base(file.Name) || strings.ContainsAny(file.Name, `/\`) {
 			return nil, errors.New("executor input role invalid")
 		}
-		offset := int64(0)
-		for _, prior := range manifest.Files {
-			if prior.Name == file.Name {
-				break
-			}
-			offset += prior.Size
+		limit, ok := limits[file.Name]
+		if !ok || file.Size < 0 || file.Size > limit || len(file.SHA256) != 64 {
+			return nil, errors.New("executor input role invalid")
 		}
-		if offset+file.Size > int64(len(payload)) {
-			return nil, errors.New("executor input truncated")
+		if _, dup := out[file.Name]; dup {
+			return nil, errors.New("executor input role duplicate")
 		}
 		path := filepath.Join(directory, file.Name)
-		if err = os.WriteFile(path, payload[offset:offset+file.Size], 0600); err != nil {
+		dest, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if err != nil {
 			return nil, err
+		}
+		hash := sha256.New()
+		written, copyErr := io.CopyN(io.MultiWriter(dest, hash), reader, file.Size)
+		closeErr := dest.Close()
+		if copyErr != nil || closeErr != nil || written != file.Size {
+			_ = os.Remove(path)
+			return nil, errors.New("executor input truncated")
+		}
+		if hex.EncodeToString(hash.Sum(nil)) != file.SHA256 {
+			_ = os.Remove(path)
+			return nil, errors.New("executor input digest invalid")
 		}
 		out[file.Name] = path
 	}
+	if _, extraErr := reader.ReadByte(); extraErr != io.EOF {
+		return nil, errors.New("executor input trailing bytes")
+	}
 	return out, nil
-}
-
-func readManifest(path string) (InputManifest, []byte, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return InputManifest{}, nil, err
-	}
-	newline := -1
-	for i, b := range raw {
-		if b == '\n' {
-			newline = i
-			break
-		}
-		if i > 65536 {
-			break
-		}
-	}
-	if newline < 0 || newline > 65536 {
-		return InputManifest{}, nil, errors.New("executor input header invalid")
-	}
-	var manifest InputManifest
-	if json.Unmarshal(raw[:newline], &manifest) != nil || manifest.SchemaVersion != 2 {
-		return InputManifest{}, nil, errors.New("executor input header invalid")
-	}
-	return manifest, raw[newline+1:], nil
 }

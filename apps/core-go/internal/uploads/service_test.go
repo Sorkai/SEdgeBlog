@@ -117,7 +117,9 @@ func TestStorageHTTPClientRejectsPrivateEndpoints(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if _, e = client.Do(request); e == nil {
+	resp, e := client.Do(request)
+	if e == nil {
+		_ = resp.Body.Close()
 		t.Fatal("private address accepted")
 	}
 }

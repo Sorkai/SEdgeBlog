@@ -189,4 +189,76 @@ func TestBoundedBufferKeepsPrefix(t *testing.T) {
 	}
 }
 
+func TestExtractInputStreamsAndVerifiesDigest(t *testing.T) {
+	dir := t.TempDir()
+	srcMeta := filepath.Join(dir, "meta.json")
+	srcBlob := filepath.Join(dir, "blob.bin")
+	if err := os.WriteFile(srcMeta, []byte(`{"schemaVersion":1}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(srcBlob, []byte("binary-payload"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bundle := filepath.Join(dir, "input.bin")
+	if err := CreateInput(bundle, "inspect", map[string]string{
+		"inspect.json": srcMeta,
+		"source.bin":   srcBlob,
+	}); err != nil {
+		t.Fatalf("CreateInput: %v", err)
+	}
+
+	outDir := filepath.Join(dir, "out")
+	if err := os.MkdirAll(outDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	files, err := ExtractInput(bundle, outDir, kinds["inspect"].InputLimits)
+	if err != nil {
+		t.Fatalf("ExtractInput: %v", err)
+	}
+	got, err := os.ReadFile(files["source.bin"])
+	if err != nil || string(got) != "binary-payload" {
+		t.Fatalf("extracted source.bin = %q, %v", got, err)
+	}
+
+	// Corrupt one byte in the payload and verify digest check rejects it.
+	raw, err := os.ReadFile(bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw[len(raw)-1] ^= 0xff
+	corrupted := filepath.Join(dir, "corrupted.bin")
+	if err := os.WriteFile(corrupted, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	corruptOut := filepath.Join(dir, "corrupt-out")
+	if err := os.MkdirAll(corruptOut, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ExtractInput(corrupted, corruptOut, kinds["inspect"].InputLimits); err == nil || !contains(err.Error(), "digest invalid") {
+		t.Fatalf("corrupted input err = %v, want digest invalid", err)
+	}
+}
+
+func TestManagerAvailableMediaConcurrentSafe(t *testing.T) {
+	m := New(nil, Options{Media: "/nonexistent/sedge-image"})
+	done := make(chan bool, 8)
+	for i := 0; i < 8; i++ {
+		go func() {
+			done <- m.Available("media")
+		}()
+	}
+	for i := 0; i < 8; i++ {
+		if <-done {
+			t.Fatal("expected unavailable media")
+		}
+	}
+}
+
+func TestExecutableResolvesBareCommandName(t *testing.T) {
+	got, err := executable("sh")
+	if err != nil || !filepath.IsAbs(got) {
+		t.Fatalf("executable(sh) = %q, %v", got, err)
+	}
+}
+
 func contains(haystack, needle string) bool { return strings.Contains(haystack, needle) }

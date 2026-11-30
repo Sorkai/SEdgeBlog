@@ -104,23 +104,43 @@ func StableTag(tag string) bool {
 	return true
 }
 
-// CompareTags orders two stable tags by SemVer precedence. It returns -1, 0 or
-// 1 and falls back to string order for malformed input so sorting never panics.
+// CompareTags orders two stable tags by SemVer precedence. A valid X.Y.Z /
+// vX.Y.Z version always sorts newer than a non-semver label (e.g. development
+// or sha-xxxxxxxx).
 func CompareTags(a, b string) int {
-	pa, pb := strings.Split(strings.TrimPrefix(a, "v"), "."), strings.Split(strings.TrimPrefix(b, "v"), ".")
-	for i := 0; i < 3; i++ {
-		if i >= len(pa) || i >= len(pb) {
-			return strings.Compare(a, b)
+	pa, okA := parseSemver(a)
+	pb, okB := parseSemver(b)
+	if okA != okB {
+		if okA {
+			return 1
 		}
-		na, nb := atoi(pa[i]), atoi(pb[i])
-		if na != nb {
-			if na < nb {
+		return -1
+	}
+	if !okA {
+		return strings.Compare(a, b)
+	}
+	for i := 0; i < 3; i++ {
+		if pa[i] != pb[i] {
+			if pa[i] < pb[i] {
 				return -1
 			}
 			return 1
 		}
 	}
 	return 0
+}
+
+func parseSemver(tag string) ([3]int, bool) {
+	var out [3]int
+	trimmed := strings.TrimPrefix(tag, "v")
+	if !StableTag("v" + trimmed) {
+		return out, false
+	}
+	parts := strings.Split(trimmed, ".")
+	for i := 0; i < 3; i++ {
+		out[i] = atoi(parts[i])
+	}
+	return out, true
 }
 
 func atoi(value string) int {

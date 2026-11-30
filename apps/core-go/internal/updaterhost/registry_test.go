@@ -90,8 +90,7 @@ func TestRegistryTagsFiltersAndSortsStableVersions(t *testing.T) {
 }
 
 func TestRegistryRefusesNonHTTPSRealm(t *testing.T) {
-	var server *httptest.Server
-	server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Www-Authenticate", `Bearer realm="http://insecure.example/token"`)
 		w.WriteHeader(http.StatusUnauthorized)
 	}))
@@ -100,6 +99,28 @@ func TestRegistryRefusesNonHTTPSRealm(t *testing.T) {
 	registry := NewRegistry(strings.TrimPrefix(server.URL, "https://")+"/repo", "", "", server.Client())
 	if _, err := registry.Tags(context.Background()); err == nil || !strings.Contains(err.Error(), "HTTPS") {
 		t.Fatalf("error = %v, want an HTTPS requirement", err)
+	}
+}
+
+func TestRegistryTagsFollowsNextLinkPagination(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("last") == "" {
+			w.Header().Set("Link", `</v2/sedgeblog/sedge-core/tags/list?n=2&last=v1.0.0>; rel="next"`)
+			_ = json.NewEncoder(w).Encode(map[string]any{"tags": []string{"v1.0.0", "latest"}})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"tags": []string{"v1.2.0", "v1.1.0"}})
+	}))
+	defer server.Close()
+
+	registry := NewRegistry(strings.TrimPrefix(server.URL, "https://")+"/sedgeblog/sedge-core", "", "", server.Client())
+	tags, err := registry.Tags(context.Background())
+	if err != nil {
+		t.Fatalf("Tags: %v", err)
+	}
+	want := "v1.2.0,v1.1.0,v1.0.0"
+	if strings.Join(tags, ",") != want {
+		t.Fatalf("tags = %v, want %s", tags, want)
 	}
 }
 

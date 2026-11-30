@@ -109,15 +109,27 @@ else
 fi
 if [ -n "$core" ]; then
   version="$(docker exec "$core" /usr/local/bin/sedge version 2>/dev/null || true)"
-  [ -n "$version" ] && ok "核心版本：$version" || warn "无法读取核心版本"
+  if [ -n "$version" ]; then
+    ok "核心版本：$version"
+  else
+    warn "无法读取核心版本"
+  fi
   if docker exec "$core" sh -c 'command -v sedge-image >/dev/null' 2>/dev/null; then
     image_version="$(docker exec "$core" /usr/local/bin/sedge-image --version 2>/dev/null || true)"
-    [ -n "$image_version" ] && ok "媒体处理器：$image_version" || bad "sedge-image --version 失败（图片能力会关闭）"
+    if [ -n "$image_version" ]; then
+      ok "媒体处理器：$image_version"
+    else
+      bad "sedge-image --version 失败（图片能力会关闭）"
+    fi
   else
     bad "容器内缺少 sedge-image"
   fi
   node_version="$(docker exec "$core" node --version 2>/dev/null || true)"
-  [ -n "$node_version" ] && ok "Node 运行时：$node_version" || bad "容器内缺少 node（构建与预览不可用）"
+  if [ -n "$node_version" ]; then
+    ok "Node 运行时：$node_version"
+  else
+    bad "容器内缺少 node（构建与预览不可用）"
+  fi
   # 空闲时不应有子进程残留：一次性任务必须退出。
   children="$(docker exec "$core" sh -c 'ps -o pid,comm --ppid 1 --no-headers 2>/dev/null | wc -l' 2>/dev/null || echo 0)"
   if [ "${children:-0}" -le 3 ]; then
@@ -135,8 +147,16 @@ if [ -f "$config/resources.yaml" ]; then
 else
   bad "$config/resources.yaml 不存在"
 fi
-[ -f "$config/targets.json" ] && ok "targets.json 存在" || warn "targets.json 缺失；发布目标为空"
-[ -f "$config/security-keyring.json" ] && ok "security-keyring.json 存在" || bad "security-keyring.json 缺失；两步验证不可用"
+if [ -f "$config/targets.json" ]; then
+  ok "targets.json 存在"
+else
+  warn "targets.json 缺失；发布目标为空"
+fi
+if [ -f "$config/security-keyring.json" ]; then
+  ok "security-keyring.json 存在"
+else
+  bad "security-keyring.json 缺失；两步验证不可用"
+fi
 if [ -S "$root/updater-socket/updater.sock" ]; then
   ok "updater.sock 存在"
 else

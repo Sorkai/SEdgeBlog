@@ -50,8 +50,8 @@ def run(args, cwd=None, timeout=900, check_code=True):
     return result
 
 
-def docker(*args, timeout=900, check_code=True):
-    return run(["docker", *args], timeout=timeout, check_code=check_code)
+def docker(*args, cwd=None, timeout=900, check_code=True):
+    return run(["docker", *args], cwd=cwd, timeout=timeout, check_code=check_code)
 
 
 def teardown(name):
@@ -110,6 +110,8 @@ def main():
             "256",
             "--memory",
             "768m",
+            "--tmpfs",
+            "/tmp:rw,nosuid,nodev,size=128m,mode=1777",
             "-e",
             "SEDGE_DB=/data/blog.sqlite",
             "-e",
@@ -189,7 +191,7 @@ def main():
             describe.stderr[-400:],
         )
         core_version = docker("exec", container, "/usr/local/bin/sedge", "version").stdout.strip()
-        check("core version", "version" in core_version, core_version)
+        check("core version", "releaseVersion" in core_version, core_version)
 
         children = docker(
             "exec",

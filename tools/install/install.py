@@ -193,7 +193,7 @@ services:
       SEDGE_AUTH_RP_ID: ${{SEDGE_AUTH_RP_ID:?set the admin hostname}}
       SEDGE_ASSET_AVIF: ${{SEDGE_ASSET_AVIF:-0}}
       GOMEMLIMIT: ${{SEDGE_GO_MEMORY_TARGET:-256MiB}}
-      GOMAXPROCS: ${{SEDGE_CORE_CPU:-2}}
+      GOMAXPROCS: ${{SEDGE_GO_MAXPROCS:-2}}
     ports:
       - '127.0.0.1:${{SEDGE_PORT:-{port}}}:3000'
     volumes:
@@ -229,6 +229,8 @@ services:
       SEDGE_COMPOSE_PROJECT: sedgeblog-go
       SEDGE_CORE_HEALTH_URL: http://core:3000/health
       SEDGE_IMAGE_REPO: ${{SEDGE_IMAGE_REPO:-{DEFAULT_REGISTRY}/sedge-core}}
+      SEDGE_REGISTRY_USERNAME: ${{SEDGE_REGISTRY_USERNAME:-}}
+      SEDGE_REGISTRY_PASSWORD: ${{SEDGE_REGISTRY_PASSWORD:-}}
       SEDGE_UPDATER_STATE: /updater-socket
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock

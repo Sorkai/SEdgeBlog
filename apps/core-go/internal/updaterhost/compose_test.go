@@ -124,3 +124,25 @@ func TestSanitizeRedactsCredentials(t *testing.T) {
 		t.Fatalf("sanitize length = %d, want 800", len(got))
 	}
 }
+
+func TestWriteDockerAuthConfigWrites0600RegistryCredentials(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "docker")
+	if err := writeDockerAuthConfig(dir, "docker.cnb.cool/sorkai/sedgeblog/sedge-core", "cnb", "secret-token"); err != nil {
+		t.Fatalf("writeDockerAuthConfig: %v", err)
+	}
+	path := filepath.Join(dir, "config.json")
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if perm := info.Mode().Perm(); perm != 0o600 {
+		t.Fatalf("mode = %o, want 600", perm)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"docker.cnb.cool"`) || !strings.Contains(string(raw), `"auth"`) {
+		t.Fatalf("unexpected docker config: %s", raw)
+	}
+}

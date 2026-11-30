@@ -13,6 +13,7 @@ const error = ref<unknown>(null);
 const busy = ref(false);
 const message = ref('');
 const polling = ref<ReturnType<typeof setInterval>>();
+let pollingInFlight = false;
 const owner = computed(() => session.value?.role === 'owner');
 const run = computed(() => state.value?.run ?? null);
 const running = computed(
@@ -21,11 +22,15 @@ const running = computed(
     !['succeeded', 'rolled_back', 'failed'].includes(run.value.state),
 );
 
-async function load() {
+async function load(silentDuringRestart = false) {
   try {
     state.value = await api<UpdateStatus>('/admin/updates/status');
     error.value = null;
   } catch (e) {
+    if (silentDuringRestart && running.value) {
+      message.value = '核心容器正在重启，正在等待恢复连接…';
+      return;
+    }
     error.value = e;
   }
 }
@@ -74,8 +79,14 @@ async function apply() {
 function watchRun() {
   clearInterval(polling.value);
   polling.value = setInterval(async () => {
-    await load();
-    if (!running.value) clearInterval(polling.value);
+    if (pollingInFlight) return;
+    pollingInFlight = true;
+    try {
+      await load(true);
+      if (!running.value) clearInterval(polling.value);
+    } finally {
+      pollingInFlight = false;
+    }
   }, 3000);
 }
 

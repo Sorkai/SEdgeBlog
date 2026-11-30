@@ -3,8 +3,12 @@
 # the only one that writes the compose `.env`; the core never sees either.
 ARG GO_IMAGE=golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea
 ARG DEBIAN_IMAGE=debian:bookworm-slim@sha256:88200866dfff7ea7f5cbcb6ec7c8a701889efe6fe859fe64d6990e4b07ea4171
+ARG APT_MIRROR=mirrors.aliyun.com
+ARG GOPROXY=https://goproxy.cn,direct
 
 FROM ${GO_IMAGE} AS build
+ARG GOPROXY
+ENV GOPROXY=${GOPROXY}
 WORKDIR /src
 COPY apps/core-go/go.mod apps/core-go/go.sum ./
 RUN go mod download
@@ -22,7 +26,10 @@ RUN set -eu; \
 
 
 FROM ${DEBIAN_IMAGE} AS runtime
-RUN sed -i 's|deb.debian.org|mirrors.cloud.tencent.com|g' /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list 2>/dev/null; \
+ARG APT_MIRROR
+RUN if [ "$APT_MIRROR" != "deb.debian.org" ]; then \
+      sed -i "s|deb.debian.org|${APT_MIRROR}|g" /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list 2>/dev/null || true; \
+    fi; \
     apt-get update && apt-get install -y --no-install-recommends ca-certificates curl gnupg && \
     install -m 0755 -d /etc/apt/keyrings && \
     curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc && \

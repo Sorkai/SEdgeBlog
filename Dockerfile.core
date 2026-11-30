@@ -4,11 +4,18 @@
 # here, and build/render/media jobs run as bounded child processes of the core.
 ARG GO_IMAGE=golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea
 ARG NODE_IMAGE=node:24.20.0-bookworm-slim@sha256:ba849c60be29959425b8734d57b8b4b7d56f98edd9504c9af091d5281095a71e
+ARG APT_MIRROR=mirrors.aliyun.com
+ARG NPM_REGISTRY=https://registry.npmmirror.com/
+ARG GOPROXY=https://goproxy.cn,direct
 
 FROM ${NODE_IMAGE} AS assets
+ARG APT_MIRROR
+ARG NPM_REGISTRY
 WORKDIR /app
 # Registry mirror only affects downloads; package-lock integrity still decides.
-RUN sed -i 's|deb.debian.org|mirrors.cloud.tencent.com|g' /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list 2>/dev/null; \
+RUN if [ "$APT_MIRROR" != "deb.debian.org" ]; then \
+      sed -i "s|deb.debian.org|${APT_MIRROR}|g" /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list 2>/dev/null || true; \
+    fi; \
     apt-get update && apt-get install -y --no-install-recommends python3 make g++ ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json tsconfig.json ./
 COPY apps/admin/package.json ./apps/admin/package.json
@@ -20,7 +27,7 @@ COPY packages/theme-sdk/package.json ./packages/theme-sdk/package.json
 COPY packages/theme-tools/package.json ./packages/theme-tools/package.json
 # Dev dependencies stay: `tsx` runs the on-demand executor entry and the SPA
 # build needs vite. The node_modules tree is shared with the runtime stage.
-RUN npm ci --include=dev --no-audit --no-fund --registry=https://mirrors.cloud.tencent.com/npm/
+RUN npm ci --include=dev --no-audit --no-fund --registry="${NPM_REGISTRY}"
 COPY apps/admin/src ./apps/admin/src
 COPY apps/admin/index.html apps/admin/tsconfig.json apps/admin/vite.config.ts ./apps/admin/
 COPY apps/site/src ./apps/site/src
@@ -42,6 +49,9 @@ RUN node --import tsx tools/print-runtime-digest.ts > tools/runtime-digest.txt &
 
 
 FROM ${GO_IMAGE} AS core-build
+ARG APT_MIRROR
+ARG GOPROXY
+ENV GOPROXY=${GOPROXY}
 WORKDIR /src
 COPY apps/core-go/go.mod apps/core-go/go.sum ./
 RUN go mod download
@@ -51,6 +61,9 @@ ARG SEDGE_RELEASE_VERSION=development
 ARG SEDGE_RELEASE_COMMIT=unknown
 RUN set -eu; \
     test "$(go env GOARCH)" = "$TARGETARCH"; \
+    if [ "$APT_MIRROR" != "deb.debian.org" ]; then \
+      sed -i "s|deb.debian.org|${APT_MIRROR}|g" /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list 2>/dev/null || true; \
+    fi; \
     apt-get update && apt-get install -y --no-install-recommends libvips-dev pkg-config && rm -rf /var/lib/apt/lists/*; \
     GOMAXPROCS=2 CGO_ENABLED=1 go build -p 2 -trimpath \
       -ldflags="-s -w -X github.com/Sorkai/SEdgeBlog/apps/core-go/internal/version.Version=${SEDGE_RELEASE_VERSION} -X github.com/Sorkai/SEdgeBlog/apps/core-go/internal/version.Commit=${SEDGE_RELEASE_COMMIT}" \
@@ -61,9 +74,12 @@ RUN set -eu; \
 
 
 FROM ${NODE_IMAGE} AS runtime
+ARG APT_MIRROR
 ARG SEDGE_RELEASE_VERSION=development
 ARG SEDGE_RELEASE_COMMIT=unknown
-RUN sed -i 's|deb.debian.org|mirrors.cloud.tencent.com|g' /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list 2>/dev/null; \
+RUN if [ "$APT_MIRROR" != "deb.debian.org" ]; then \
+      sed -i "s|deb.debian.org|${APT_MIRROR}|g" /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list 2>/dev/null || true; \
+    fi; \
     apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates libvips42 ffmpeg && rm -rf /var/lib/apt/lists/* && \
     mkdir -p /data /storage-secrets /app && chown 1000:1000 /data /storage-secrets

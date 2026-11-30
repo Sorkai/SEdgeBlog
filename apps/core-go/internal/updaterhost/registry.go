@@ -2,7 +2,6 @@ package updaterhost
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -43,64 +42,111 @@ type tagsResponse struct {
 }
 
 // Tags returns every stable tag the registry advertises, newest first.
+// It follows Registry v2 Link pagination up to a safe page cap.
 func (r *Registry) Tags(ctx context.Context) ([]string, error) {
 	host, path, err := splitRepository(r.Repository)
 	if err != nil {
 		return nil, err
 	}
+	seen := map[string]bool{}
+	stable := []string{}
 	endpoint := "https://" + host + "/v2/" + path + "/tags/list"
-	body, err := r.get(ctx, endpoint, path)
-	if err != nil {
-		return nil, err
-	}
-	var parsed tagsResponse
-	if json.Unmarshal(body, &parsed) != nil {
-		return nil, errors.New("registry tags response invalid")
-	}
-	stable := make([]string, 0, len(parsed.Tags))
-	for _, tag := range parsed.Tags {
-		if updater.StableTag(tag) {
-			stable = append(stable, tag)
+	const maxPages = 20
+	for page := 0; page < maxPages && endpoint != ""; page++ {
+		body, nextLink, err := r.get(ctx, endpoint, path)
+		if err != nil {
+			return nil, err
 		}
+		var parsed tagsResponse
+		if json.Unmarshal(body, &parsed) != nil {
+			return nil, errors.New("registry tags response invalid")
+		}
+		for _, tag := range parsed.Tags {
+			if updater.StableTag(tag) && !seen[tag] {
+				seen[tag] = true
+				stable = append(stable, tag)
+			}
+		}
+		endpoint = resolveNextLink(endpoint, host, nextLink)
 	}
 	sort.Slice(stable, func(i, j int) bool { return updater.CompareTags(stable[i], stable[j]) > 0 })
 	return stable, nil
 }
 
-func (r *Registry) get(ctx context.Context, endpoint, path string) ([]byte, error) {
+func (r *Registry) get(ctx context.Context, endpoint, path string) ([]byte, string, error) {
 	for attempt := 0; attempt < 2; attempt++ {
 		request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		if token := r.cachedToken(path); token != "" {
 			request.Header.Set("Authorization", "Bearer "+token)
 		}
 		response, err := r.HTTP.Do(request)
 		if err != nil {
-			return nil, errors.New("registry unavailable")
+			return nil, "", errors.New("registry unavailable")
 		}
 		if response.StatusCode == http.StatusUnauthorized && attempt == 0 {
 			challenge := response.Header.Get("Www-Authenticate")
-			io.Copy(io.Discard, io.LimitReader(response.Body, 1<<16))
-			response.Body.Close()
+			_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 1<<16))
+			_ = response.Body.Close()
 			if err = r.authenticate(ctx, challenge, path); err != nil {
-				return nil, err
+				return nil, "", err
 			}
 			continue
 		}
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 		if response.StatusCode != http.StatusOK {
-			io.Copy(io.Discard, io.LimitReader(response.Body, 1<<16))
-			return nil, fmt.Errorf("registry answered HTTP %d", response.StatusCode)
+			_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 1<<16))
+			return nil, "", fmt.Errorf("registry answered HTTP %d", response.StatusCode)
 		}
 		body, err := io.ReadAll(io.LimitReader(response.Body, 4<<20))
 		if err != nil {
-			return nil, errors.New("registry response unreadable")
+			return nil, "", errors.New("registry response unreadable")
 		}
-		return body, nil
+		return body, response.Header.Get("Link"), nil
 	}
-	return nil, errors.New("registry authentication failed")
+	return nil, "", errors.New("registry authentication failed")
+}
+
+func resolveNextLink(current, allowedHost, header string) string {
+	if header == "" {
+		return ""
+	}
+	for _, entry := range strings.Split(header, ",") {
+		parts := strings.Split(entry, ";")
+		if len(parts) < 2 {
+			continue
+		}
+		isNext := false
+		for _, p := range parts[1:] {
+			if strings.EqualFold(strings.TrimSpace(p), `rel="next"`) || strings.EqualFold(strings.TrimSpace(p), "rel=next") {
+				isNext = true
+				break
+			}
+		}
+		if !isNext {
+			continue
+		}
+		raw := strings.TrimSpace(parts[0])
+		if !strings.HasPrefix(raw, "<") || !strings.HasSuffix(raw, ">") {
+			continue
+		}
+		ref, err := url.Parse(raw[1 : len(raw)-1])
+		if err != nil {
+			continue
+		}
+		base, err := url.Parse(current)
+		if err != nil {
+			continue
+		}
+		resolved := base.ResolveReference(ref)
+		if resolved.Scheme != "https" || resolved.Host != allowedHost {
+			return ""
+		}
+		return resolved.String()
+	}
+	return ""
 }
 
 func (r *Registry) cachedToken(path string) string {
@@ -202,5 +248,3 @@ func splitRepository(repository string) (host, path string, err error) {
 	}
 	return host, path, nil
 }
-
-var _ = base64.StdEncoding
