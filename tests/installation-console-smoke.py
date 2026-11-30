@@ -460,21 +460,20 @@ def unsafe_admin(case):
     case.check("unsafe_vue_index_redirects_without_exposing_file")
 
 
-def invalid_executor(case):
-    bad = case.root / "invalid-executors.json"
-    private_json(bad, {"invalid": "synthetic configuration"})
-    case.env["SEDGE_EXECUTORS_FILE"] = str(bad)
-    case.setup(expected_mode="maintenance")
+def degraded_executor(case):
+    # 单个执行能力不可用不再是启动失败：核心仍要起来、能登录、能备份，只是构建
+    # 与图片处理关闭。旧的 SEDGE_EXECUTORS_FILE 契约随容器执行器一起删除了，
+    # 因此这条用例检查的是「降级而不是砖掉」。
+    case.env["SEDGE_NODE_BIN"] = str(case.root / "missing-node")
+    case.env["SEDGE_IMAGE_BIN"] = str(case.root / "missing-sedge-image")
+    case.env["SEDGE_FFPROBE"] = str(case.root / "missing-ffprobe")
+    case.setup(expected_mode="ready")
     owner = Client(case).login()
     status = owner.status()
-    ensure(status.get("authAvailable") is True and status.get("coreRunning") is False,
-           "executor failure did not enter authenticated maintenance mode")
-    owner.request("GET", "/maintenance/", expected=200)
+    ensure(status.get("coreRunning") is True, "unusable executor binary stopped the core")
+    ensure(status.get("authAvailable") is True, "unusable executor binary blocked login")
     case.backup(owner)
-    mutation = owner.request("POST", "/api/admin/contents", {}, csrf=owner.csrf, expected=503)[1]
-    ensure(mutation.get("error", {}).get("code") == "CORE_MAINTENANCE", "business writes not blocked by maintenance handler")
-    owner.request("PUT", "/api/admin/settings", owner.site(), csrf=owner.csrf, expected=503)
-    case.check("invalid_executors_allow_login_backup_but_block_business_mutations")
+    case.check("missing_executor_binaries_keep_the_core_ready")
 
 
 def protected_database(case, kind):
@@ -718,7 +717,7 @@ CASES = {
     "full-lifecycle": full_lifecycle,
     "missing-admin": missing_admin,
     "unsafe-admin": unsafe_admin,
-    "invalid-executor": invalid_executor,
+    "degraded-executor": degraded_executor,
     "unknown-database": lambda case: protected_database(case, "unknown"),
     "corrupt-database": lambda case: protected_database(case, "corrupt"),
     "existing-owner": lambda case: protected_database(case, "initialized"),

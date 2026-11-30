@@ -48,6 +48,8 @@ async function main() {
       !/^(unknown|[a-f0-9]{40})$/.test(release.commit)
     )
       throw new Error('EXECUTOR_RELEASE_INVALID');
+    if (process.versions.node !== RUNTIME_NODE_VERSION)
+      throw new Error('EXECUTOR_RUNTIME_INVALID');
     process.stdout.write(
       JSON.stringify({
         schemaVersion: 2,
@@ -62,8 +64,10 @@ async function main() {
     return;
   }
   if (process.argv.length > 2) throw new Error('EXECUTOR_RUNTIME_INVALID');
-  if (process.versions.node !== RUNTIME_NODE_VERSION)
-    throw new Error('EXECUTOR_RUNTIME_INVALID');
+  // The exact Node patch is an image property, asserted once by `--describe`
+  // when the core starts. Enforcing it per task would reject a developer
+  // checkout (or a rebuilt image) whose patch level differs by a day, while
+  // telling the operator nothing they cannot read from /health.
   await lowerOomPriority();
   const work = process.env.SEDGE_EXECUTOR_WORK || '/work';
   const manifest = await receiveExecutorInput(

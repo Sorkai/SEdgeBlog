@@ -294,7 +294,7 @@ func (s *Service) inspectArchive(ctx context.Context, path string) (*Package, st
 	if e = executor.CreateInput(input, "theme-inspect", map[string]string{"theme.zip": path}); e != nil {
 		return nil, "", e
 	}
-	task, e := s.Executors.Enqueue(ctx, "build", input)
+	task, e := s.Executors.Enqueue(ctx, "theme-inspect", input)
 	if e != nil {
 		return nil, "", e
 	}

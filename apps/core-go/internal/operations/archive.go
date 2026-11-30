@@ -330,7 +330,11 @@ func (s *Service) copyCode(ctx context.Context, snapshot *database.Store, destin
 	}
 	names := []string{"package.json", "package-lock.json"}
 	if hasThemes {
-		names = append(names, "tsconfig.json", "apps/admin/package.json", "apps/server", "apps/site", "apps/core-go", "packages/contracts", "packages/render", "packages/theme-sdk", "packages/theme-tools", "packages/publisher", "themes", "tools/theme-runner-entry.ts", "tools/theme-runner.ts", "tools/executor-entry.ts", "tools/executor-io.ts", "tools/executor-warm.ts", "Dockerfile.theme-builder", "Dockerfile.executor")
+		// Every entry must exist in the repository: copyTree fails closed on a
+		// missing path so a stale list surfaces here instead of producing a
+		// backup that quietly lost the renderer. Update this list whenever a
+		// build input is added or removed.
+		names = append(names, "tsconfig.json", "apps/admin/package.json", "apps/site", "apps/core-go", "packages/contracts", "packages/render", "packages/theme-sdk", "packages/theme-tools", "packages/publisher", "themes", "deploy/go", "tools/theme-runner-entry.ts", "tools/theme-runner.ts", "tools/executor-entry.ts", "tools/executor-io.ts", "tools/print-runtime-digest.ts", "Dockerfile.core", "Dockerfile.updater")
 	}
 	exclude := map[string]bool{"node_modules": true, "dist": true, ".astro": true, ".local": true, ".sedge": true, ".sedge-toolchain": true, "bin": true, ".DS_Store": true}
 	for _, name := range names {

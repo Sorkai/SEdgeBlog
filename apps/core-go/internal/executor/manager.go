@@ -150,6 +150,14 @@ func (m *Manager) Initialize(ctx context.Context) error {
 	if err := os.MkdirAll(m.Root, 0700); err != nil {
 		return err
 	}
+	// Scratch space for child processes. MkdirTemp needs its parent to exist, and
+	// the data volume starts empty on a fresh install: without this every build,
+	// render and theme inspection would fail with ENOENT on the first task.
+	if m.Options.WorkRoot != "" {
+		if err := os.MkdirAll(m.Options.WorkRoot, 0700); err != nil {
+			return err
+		}
+	}
 	// The previous process owned every running task. There is no remote worker
 	// left to reconcile with, so an interrupted row becomes a retryable failure.
 	if _, err := m.DB.Exec(ctx, "UPDATE go_executor_tasks SET state='failed',error_code='INTERRUPTED',updated_at=? WHERE state='running'", m.now()); err != nil {
