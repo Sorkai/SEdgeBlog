@@ -34,6 +34,7 @@ COPY apps/admin/src ./apps/admin/src
 COPY apps/admin/index.html apps/admin/tsconfig.json apps/admin/vite.config.ts ./apps/admin/
 COPY packages/contracts/src ./packages/contracts/src
 COPY packages/render/src ./packages/render/src
+COPY packages/theme-tools ./packages/theme-tools
 RUN npm run build -w @sedge/admin
 
 
