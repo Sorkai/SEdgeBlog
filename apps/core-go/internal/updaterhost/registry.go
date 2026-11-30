@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/updater"
@@ -33,7 +35,27 @@ type Registry struct {
 
 func NewRegistry(repository, username, password string, client *http.Client) *Registry {
 	if client == nil {
-		client = &http.Client{Timeout: 20 * time.Second}
+		dialer := &net.Dialer{
+			Timeout: 20 * time.Second,
+			Control: func(_ string, address string, _ syscall.RawConn) error {
+				host, _, err := net.SplitHostPort(address)
+				if err != nil {
+					return err
+				}
+				if isBlockedRegistryIP(net.ParseIP(host)) {
+					return errors.New("registry endpoint resolves to a blocked internal address")
+				}
+				return nil
+			},
+		}
+		client = &http.Client{
+			Timeout: 20 * time.Second,
+			Transport: &http.Transport{
+				DialContext:           dialer.DialContext,
+				TLSHandshakeTimeout:   15 * time.Second,
+				ResponseHeaderTimeout: 20 * time.Second,
+			},
+		}
 	}
 	if client.CheckRedirect == nil {
 		cloned := *client
@@ -43,6 +65,13 @@ func NewRegistry(repository, username, password string, client *http.Client) *Re
 		client = &cloned
 	}
 	return &Registry{Repository: repository, Username: username, Password: password, HTTP: client}
+}
+
+func isBlockedRegistryIP(ip net.IP) bool {
+	if ip == nil {
+		return true
+	}
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified()
 }
 
 type tagsResponse struct {
@@ -194,24 +223,13 @@ func (r *Registry) authenticateAny(ctx context.Context, challenges []string, pat
 	return errors.New("registry challenge invalid")
 }
 
-func (r *Registry) authenticate(ctx context.Context, challenge, path string) error {
-	scheme, params, err := parseChallenge(challenge)
-	if err != nil {
-		return err
-	}
-	if !strings.EqualFold(scheme, "Bearer") {
-		return errors.New("registry requires unsupported authentication")
-	}
-	return r.authenticateParams(ctx, params, path)
-}
-
 func (r *Registry) authenticateParams(ctx context.Context, params map[string]string, path string) error {
 	realm := params["realm"]
 	if !strings.HasPrefix(realm, "https://") {
 		return errors.New("registry token realm must be HTTPS")
 	}
 	target, err := url.Parse(realm)
-	if err != nil {
+	if err != nil || target.Scheme != "https" || target.User != nil || target.Hostname() == "" {
 		return errors.New("registry token realm invalid")
 	}
 	query := target.Query()
@@ -259,8 +277,15 @@ func (r *Registry) authenticateParams(ctx context.Context, params map[string]str
 	if ttl <= 0 || ttl > time.Hour {
 		ttl = 5 * time.Minute
 	}
+	margin := time.Minute
+	if ttl <= 2*time.Minute {
+		margin = ttl / 5
+	}
+	if margin < time.Second {
+		margin = 0
+	}
 	r.mu.Lock()
-	r.token, r.tokenScope, r.tokenUntil = value, path, time.Now().Add(ttl-time.Minute)
+	r.token, r.tokenScope, r.tokenUntil = value, path, time.Now().Add(ttl-margin)
 	r.mu.Unlock()
 	return nil
 }

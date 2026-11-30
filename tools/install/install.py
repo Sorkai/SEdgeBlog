@@ -12,6 +12,7 @@ import argparse
 import base64
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -165,6 +166,20 @@ def image_repo(reference):
     return no_digest[:last_colon] if last_colon > last_slash else no_digest
 
 
+def memory_m(value):
+    match = re.fullmatch(r'\s*([0-9]+)\s*([MmGg])[Ii]?[Bb]?\s*', str(value))
+    if not match:
+        raise InstallError(f'无法解析内存限制：{value}')
+    num = int(match.group(1))
+    if match.group(2).lower() == 'g':
+        num *= 1024
+    return f'{num}m'
+
+
+def ceil_cpu(value):
+    return max(1, math.ceil(float(value)))
+
+
 def preserve_live_file(path, default_data, *, owner=False):
     if path.is_symlink():
         raise InstallError(f'拒绝符号链接：{path}')
@@ -211,6 +226,7 @@ services:
       SEDGE_IMAGE_REPO: ${{SEDGE_IMAGE_REPO:-{DEFAULT_REGISTRY}/sedge-core}}
       SEDGE_THEME_PREVIEW_ORIGIN: ${{SEDGE_THEME_PREVIEW_ORIGIN:-}}
       SEDGE_ASSET_AVIF: ${{SEDGE_ASSET_AVIF:-0}}
+      SEDGE_NODE_MAX_OLD_SPACE_MB: ${{SEDGE_NODE_MAX_OLD_SPACE_MB:-512}}
       GOMEMLIMIT: ${{SEDGE_GO_MEMORY_TARGET:-256MiB}}
       GOMAXPROCS: ${{SEDGE_GO_MAXPROCS:-2}}
     ports:
@@ -319,10 +335,10 @@ class Installation:
             f'SEDGE_AUTH_RP_ID={plan["origin"].split("://", 1)[1].split(":", 1)[0]}',
             f'SEDGE_DOCKER_GID={plan["dockerGid"]}',
             f'SEDGE_PORT={plan["port"]}',
-            f'SEDGE_CORE_MEMORY={PRESETS[plan["profile"]]["memory"]}',
+            f'SEDGE_CORE_MEMORY={memory_m(PRESETS[plan["profile"]]["memory"])}',
             f'SEDGE_CORE_CPU={PRESETS[plan["profile"]]["cpu"]}',
             f'SEDGE_GO_MEMORY_TARGET={PRESETS[plan["profile"]]["go"]}',
-            f'SEDGE_GO_MAXPROCS={PRESETS[plan["profile"]]["cpu"]}',
+            f'SEDGE_GO_MAXPROCS={ceil_cpu(PRESETS[plan["profile"]]["cpu"])}',
             'SEDGE_ASSET_AVIF=0',
             '',
         ]

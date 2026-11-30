@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/updater"
@@ -124,5 +125,117 @@ func TestEngineRecoverRestoresEnvBackupWhenUnhealthy(t *testing.T) {
 	}
 	if status.Run == nil || status.Run.State != updater.StateFailed {
 		t.Fatalf("expected failed rollback state when docker compose unavailable, got %+v", status.Run)
+	}
+}
+
+func TestEngineRecoverMatchesBareSemverHealthAndPreservesNewerLatest(t *testing.T) {
+	stateDir := t.TempDir()
+	composeDir := t.TempDir()
+	envBackup := filepath.Join(composeDir, ".env.bak")
+	if err := os.WriteFile(envBackup, []byte("SEDGE_CORE_IMAGE=repo/core:v1.0.0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// build-image.sh strips leading `v` into SEDGE_RELEASE_VERSION (e.g. "1.2.3").
+	health := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"status":"ok","version":"1.2.3"}`))
+	}))
+	defer health.Close()
+
+	store := NewStore(stateDir)
+	if err := store.Save(State{
+		Current: "v1.0.0",
+		Latest:  "v1.3.0",
+		Run: &updater.Run{
+			ID:    "run-bare",
+			State: updater.StateRestarting,
+			From:  "v1.0.0",
+			To:    "v1.2.3",
+		},
+		Recovery: &RecoveryState{
+			RunID:         "run-bare",
+			OldImageRef:   "repo/core:v1.0.0",
+			EnvBackupPath: envBackup,
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	eng, err := NewEngine(Options{
+		StateDir:       stateDir,
+		ComposeDir:     composeDir,
+		ComposeFile:    "docker-compose.yml",
+		ComposeProject: "sedgeblog-go",
+		Repository:     "docker.cnb.cool/sorkai/sedgeblog/sedge-core",
+		HealthURL:      health.URL + "/health",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, err := eng.Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.Run == nil || status.Run.State != updater.StateSucceeded || status.Current != "v1.2.3" {
+		t.Fatalf("bare semver health did not reconcile to succeeded: %+v", status)
+	}
+	if status.Latest != "v1.3.0" {
+		t.Fatalf("newer Latest overwritten: got %q, want v1.3.0", status.Latest)
+	}
+}
+
+func TestEngineRollbackFailureIncludesBackupPathAndRejectsDevVersion(t *testing.T) {
+	stateDir := t.TempDir()
+	composeDir := t.TempDir()
+	envPath := filepath.Join(composeDir, ".env")
+	envBackup := filepath.Join(composeDir, ".env.bak")
+	if err := os.WriteFile(envPath, []byte("SEDGE_CORE_IMAGE=repo/core:v1.2.3\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(envBackup, []byte("SEDGE_CORE_IMAGE=repo/core:v1.0.0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	health := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"status":"ok","version":"development"}`))
+	}))
+	defer health.Close()
+
+	store := NewStore(stateDir)
+	if err := store.Save(State{
+		Current: "v1.0.0",
+		Run: &updater.Run{
+			ID:         "run-dev",
+			State:      updater.StateRestarting,
+			From:       "v1.0.0",
+			To:         "v1.2.3",
+			BackupPath: "/data/backups/pre-update.sqlite",
+		},
+		Recovery: &RecoveryState{
+			RunID:         "run-dev",
+			OldImageRef:   "repo/core:v1.0.0",
+			EnvBackupPath: envBackup,
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	eng, err := NewEngine(Options{
+		StateDir:       stateDir,
+		ComposeDir:     composeDir,
+		ComposeFile:    "missing-compose.yml",
+		ComposeProject: "sedgeblog-go",
+		Repository:     "docker.cnb.cool/sorkai/sedgeblog/sedge-core",
+		HealthURL:      health.URL + "/health",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, err := eng.Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.Run == nil || status.Run.State != updater.StateFailed {
+		t.Fatalf("expected rollback failure for development health, got %+v", status.Run)
+	}
+	if !strings.Contains(status.Run.Message, "/data/backups/pre-update.sqlite") {
+		t.Fatalf("failed rollback message missing backup path: %q", status.Run.Message)
 	}
 }

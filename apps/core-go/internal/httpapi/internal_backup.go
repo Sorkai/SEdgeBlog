@@ -20,7 +20,7 @@ func (a *App) registerInternalBackup() {
 	}
 	var mu sync.Mutex
 	a.mux.HandleFunc("POST /internal/backup", func(w http.ResponseWriter, r *http.Request) {
-		if !isInternalPeer(r.RemoteAddr) {
+		if !isInternalPeer(r.RemoteAddr) || hasProxyHeaders(r.Header) {
 			writeError(w, apierr.New(403, "FORBIDDEN", "仅允许内部网络访问"))
 			return
 		}
@@ -43,6 +43,13 @@ func (a *App) registerInternalBackup() {
 		}
 		writeJSON(w, 200, map[string]any{"data": receipt})
 	})
+}
+
+func hasProxyHeaders(h http.Header) bool {
+	return h.Get("X-Forwarded-For") != "" ||
+		h.Get("Forwarded") != "" ||
+		h.Get("X-Real-IP") != "" ||
+		h.Get("X-Forwarded-Host") != ""
 }
 
 func isInternalPeer(remoteAddr string) bool {

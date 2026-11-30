@@ -16,7 +16,7 @@ const polling = ref<ReturnType<typeof setInterval>>();
 let pollingInFlight = false;
 let disposed = false;
 let pollFailures = 0;
-const MAX_POLL_FAILURES = 20;
+const MAX_POLL_FAILURES = 40;
 const owner = computed(() => session.value?.role === 'owner');
 const run = computed(() => state.value?.run ?? null);
 const running = computed(
@@ -209,6 +209,9 @@ onBeforeUnmount(() => {
           <dt>更新前备份</dt>
           <dd>
             <code>{{ run.backupPath }}</code>
+            <span v-if="run.state === 'failed'" class="hint">
+              （如涉及数据库结构变更，请按该备份路径离线恢复）
+            </span>
           </dd>
         </div>
       </dl>
@@ -272,6 +275,10 @@ dd {
 }
 .notice {
   margin: 0;
+}
+.hint {
+  font-size: 0.9em;
+  opacity: 0.8;
 }
 .notes ol {
   margin: 0;

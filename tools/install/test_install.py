@@ -110,6 +110,10 @@ class InstallerTests(unittest.TestCase):
             install.image_repo('localhost:5000/sedge-core@sha256:abcdef01'),
             'localhost:5000/sedge-core',
         )
+        self.assertEqual(install.memory_m('768MiB'), '768m')
+        self.assertEqual(install.memory_m('1GiB'), '1024m')
+        self.assertEqual(install.ceil_cpu(1.5), 2)
+        self.assertEqual(install.ceil_cpu(0.5), 1)
         with tempfile.TemporaryDirectory() as temporary:
             root = (Path(temporary) / 'sedgeblog').resolve()
             plan = json.loads(
@@ -130,6 +134,7 @@ class InstallerTests(unittest.TestCase):
             self.assertTrue((root / 'updater-state').is_dir())
             env_text = (root / 'compose/.env').read_text()
             self.assertIn('SEDGE_IMAGE_REPO=registry:5000/sedge-core', env_text)
+            self.assertIn('SEDGE_CORE_MEMORY=1024m', env_text)
             self.assertIn('SEDGE_GO_MAXPROCS=2', env_text)
 
             # Simulate updater mutating .env and admin writing targets.json; rerun preserves them.

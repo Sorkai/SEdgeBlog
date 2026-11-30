@@ -84,7 +84,11 @@ docker compose -p sedgeblog-go up -d updater
 - `core` 不 `depends_on` 边车；边车不存在时后台「系统更新」只显示“更新边车未启动”；
 - `core` 只挂 `data`、`credentials`、`config`、`updater-socket`，没有 Docker socket；
 - `core` 与边车都是非 root、只读根、`cap_drop: ALL`、`no-new-privileges`；
-- 端口只绑 `127.0.0.1`，对外由反向代理终止 HTTPS。
+- 端口只绑 `127.0.0.1`，对外由反向代理终止 HTTPS；请在反向代理（1Panel / OpenResty / Nginx）配置中显式拦截内部管理路径：
+  ```nginx
+  location ^~ /internal/ { return 404; }
+  ```
+  （`core` 自身也会在校验 loopback/私网来源的同时拒绝携带 `X-Forwarded-For` / `Forwarded` 等反代头的 `/internal/backup` 请求。）
 
 ## 5. 自检
 

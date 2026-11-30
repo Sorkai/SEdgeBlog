@@ -74,4 +74,17 @@ func TestUpdatesStatusReturnsUnmanagedWhenSocketAbsent(t *testing.T) {
 	if rec2.Code != 200 {
 		t.Fatalf("POST /internal/backup loopback = %d %s, want 200", rec2.Code, rec2.Body.String())
 	}
+
+	// Requests carrying reverse-proxy forwarding headers must be denied even from 127.0.0.1.
+	for _, hdr := range []string{"X-Forwarded-For", "Forwarded", "X-Real-IP", "X-Forwarded-Host"} {
+		reqProxy := httptest.NewRequest(http.MethodPost, "/internal/backup", nil)
+		reqProxy.RemoteAddr = "127.0.0.1:4444"
+		reqProxy.Header.Set("X-Sedge-Updater-Token", strings.Repeat("a", 64))
+		reqProxy.Header.Set(hdr, "203.0.113.10")
+		recProxy := httptest.NewRecorder()
+		app.Handler().ServeHTTP(recProxy, reqProxy)
+		if recProxy.Code != 403 {
+			t.Fatalf("POST /internal/backup with %s = %d, want 403", hdr, recProxy.Code)
+		}
+	}
 }

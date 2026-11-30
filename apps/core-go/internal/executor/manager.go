@@ -189,7 +189,34 @@ func (m *Manager) Initialize(ctx context.Context) error {
 		return err
 	}
 	m.cleanWorkRoots()
+	m.PruneStaleTasks(ctx, 24*time.Hour)
 	return nil
+}
+
+// PruneStaleTasks deletes leftover input/output directories for terminal
+// failed or cancelled tasks older than maxAge while preserving ledger rows.
+func (m *Manager) PruneStaleTasks(ctx context.Context, maxAge time.Duration) {
+	if m.DB == nil || m.Root == "" || maxAge <= 0 {
+		return
+	}
+	cutoff := m.Options.Now().Add(-maxAge).UTC().Format("2006-01-02T15:04:05.000Z")
+	rows, err := m.DB.Query(ctx, "SELECT id FROM go_executor_tasks WHERE state IN ('failed','cancelled') AND updated_at < ?", cutoff)
+	if err != nil {
+		slog.Warn("failed to query stale executor tasks", "error", err.Error())
+		return
+	}
+	for _, row := range rows {
+		id := row.String("id")
+		if id == "" || strings.ContainsAny(id, "/\\") {
+			continue
+		}
+		dir := filepath.Join(m.Root, id)
+		if _, statErr := os.Lstat(dir); statErr == nil {
+			if rmErr := os.RemoveAll(dir); rmErr != nil {
+				slog.Warn("failed to prune stale executor task directory", "id", id, "error", rmErr.Error())
+			}
+		}
+	}
 }
 
 // cleanWorkRoots removes leftover scratch directories at startup. Task inputs
@@ -401,11 +428,15 @@ func (m *Manager) Run(ctx context.Context) {
 	defer m.wg.Wait()
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
+	pruneTicker := time.NewTicker(time.Hour)
+	defer pruneTicker.Stop()
 	for {
 		m.dispatch(ctx)
 		select {
 		case <-ctx.Done():
 			return
+		case <-pruneTicker.C:
+			m.PruneStaleTasks(ctx, 24*time.Hour)
 		case <-ticker.C:
 		}
 	}

@@ -162,7 +162,31 @@ go_target="$(read_core_yaml_field goMemoryTarget)"
 [ -n "$core_memory" ] || fail "无法从 resources.yaml 读出 core.memory"
 [ -n "$core_cpu" ] || fail "无法从 resources.yaml 读出 core.cpu"
 [ -n "$go_target" ] || fail "无法从 resources.yaml 读出 core.goMemoryTarget"
-echo "档位 $(sed -n 's/^profile: *//p' "$config/resources.yaml" | head -n 1)：core $core_memory / $core_cpu vCPU / Go $go_target"
+
+normalize_memory_m() {
+  local raw="$1"
+  if [[ "$raw" =~ ^([0-9]+)[Mm][Ii]?[Bb]?$ ]]; then
+    echo "${BASH_REMATCH[1]}m"
+  elif [[ "$raw" =~ ^([0-9]+)[Gg][Ii]?[Bb]?$ ]]; then
+    echo "$((BASH_REMATCH[1] * 1024))m"
+  else
+    fail "无法将内存值转换为 Docker Compose m 单位：$raw"
+  fi
+}
+
+ceil_positive_int() {
+  awk -v v="$1" 'BEGIN {
+    if (v + 0 <= 0) { print 1; exit }
+    n = int(v)
+    if (v + 0 > n) n += 1
+    if (n < 1) n = 1
+    print n
+  }'
+}
+
+core_memory_m="$(normalize_memory_m "$core_memory")"
+go_maxprocs="$(ceil_positive_int "$core_cpu")"
+echo "档位 $(sed -n 's/^profile: *//p' "$config/resources.yaml" | head -n 1)：core $core_memory ($core_memory_m) / $core_cpu vCPU (GOMAXPROCS=$go_maxprocs) / Go $go_target"
 
 # doctor 只报告，不阻断：内存不足时打印 [WARN]，退出码仍是 0。
 if ! run_frozen -v "$config:/run/config:ro" -- "$core_image" resources doctor --source=/run/config/resources.yaml >/dev/null; then
@@ -194,10 +218,10 @@ SEDGE_AUTH_ORIGINS=$origin
 SEDGE_AUTH_RP_ID=$host
 SEDGE_DOCKER_GID=$docker_gid
 SEDGE_PORT=$port
-SEDGE_CORE_MEMORY=$core_memory
+SEDGE_CORE_MEMORY=$core_memory_m
 SEDGE_CORE_CPU=$core_cpu
 SEDGE_GO_MEMORY_TARGET=$go_target
-SEDGE_GO_MAXPROCS=$core_cpu
+SEDGE_GO_MAXPROCS=$go_maxprocs
 SEDGE_ASSET_AVIF=0
 EOF
   chown 1000:1000 "$env_file"

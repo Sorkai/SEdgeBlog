@@ -275,6 +275,56 @@ func TestRegistryBlocksHTTPRedirects(t *testing.T) {
 	}
 }
 
+func TestRegistryCachesShortTTLTokenAndRejectsUserinfoAndPrivateDial(t *testing.T) {
+	tokenHits := 0
+	var srv *httptest.Server
+	srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/token":
+			tokenHits++
+			_, _ = w.Write([]byte(`{"token":"short-ttl-tok","expires_in":60}`))
+		case r.URL.Path == "/v2/repo/tags/list" && r.URL.Query().Get("page") == "2":
+			if r.Header.Get("Authorization") != "Bearer short-ttl-tok" {
+				w.Header().Set("Www-Authenticate", `Bearer realm="`+srv.URL+`/token",service="reg",scope="repository:repo:pull"`)
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			_, _ = w.Write([]byte(`{"tags":["v1.1.0"]}`))
+		case r.URL.Path == "/v2/repo/tags/list":
+			if r.Header.Get("Authorization") != "Bearer short-ttl-tok" {
+				w.Header().Set("Www-Authenticate", `Bearer realm="`+srv.URL+`/token",service="reg",scope="repository:repo:pull"`)
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			w.Header().Set("Link", `</v2/repo/tags/list?page=2>; rel="next"`)
+			_, _ = w.Write([]byte(`{"tags":["v1.0.0"]}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	reg := NewRegistry(strings.TrimPrefix(srv.URL, "https://")+"/repo", "", "", srv.Client())
+	tags, err := reg.Tags(context.Background())
+	if err != nil {
+		t.Fatalf("Tags failed: %v", err)
+	}
+	if len(tags) != 2 || tokenHits != 1 {
+		t.Fatalf("expected 2 tags with 1 cached token hit, got tags=%v tokenHits=%d", tags, tokenHits)
+	}
+
+	// Userinfo in realm must be rejected.
+	if err := reg.authenticateParams(context.Background(), map[string]string{"realm": "https://user:pass@registry.example/token"}, "repo"); err == nil {
+		t.Fatal("realm with userinfo must be rejected")
+	}
+
+	// Default production Registry client must block dialing loopback/private IPs.
+	prodReg := NewRegistry("127.0.0.1:5000/repo", "", "", nil)
+	if _, err := prodReg.Tags(context.Background()); err == nil {
+		t.Fatal("default production registry client must block dialing loopback")
+	}
+}
+
 func writeFile(t *testing.T, dir, name, body string) error {
 	t.Helper()
 	return os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600)

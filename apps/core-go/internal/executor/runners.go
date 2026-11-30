@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/assets/protocol"
@@ -32,7 +33,7 @@ func (m *Manager) runNode(ctx context.Context, kind, input, output string, spec 
 		"TMPDIR=" + work,
 		"NODE_ENV=production",
 		"ASTRO_TELEMETRY_DISABLED=1",
-		"NODE_OPTIONS=--max-old-space-size=512",
+		"NODE_OPTIONS=--max-old-space-size=" + nodeMaxOldSpaceMB(),
 		"SEDGE_EXECUTOR_WORK=" + work,
 	}
 	return RunProcess(ctx, ProcessSpec{
@@ -45,6 +46,18 @@ func (m *Manager) runNode(ctx context.Context, kind, input, output string, spec 
 		Timeout:        spec.Timeout,
 		MaxOutputBytes: spec.MaxOutput,
 	})
+}
+
+func nodeMaxOldSpaceMB() string {
+	raw := strings.TrimSpace(os.Getenv("SEDGE_NODE_MAX_OLD_SPACE_MB"))
+	if raw == "" {
+		return "512"
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil || v < 256 || v > 8192 {
+		return "512"
+	}
+	return strconv.Itoa(v)
 }
 
 func (m *Manager) runMedia(ctx context.Context, kind, input, output string, spec KindSpec) error {

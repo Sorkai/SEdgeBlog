@@ -63,14 +63,16 @@ func (e *Engine) Recover(ctx context.Context) {
 		return
 	}
 	if state.Run.State == updater.StateRestarting && state.Recovery != nil && state.Recovery.RunID == state.Run.ID {
-		if health := e.healthVersion(ctx); health != "" && health == state.Run.To {
+		if health := e.healthVersion(ctx); isSameStableVersion(health, state.Run.To) {
 			e.mu.Lock()
 			if current, loadErr := e.Store.Load(); loadErr == nil && current.Run != nil && current.Run.ID == state.Run.ID {
 				current.Run.State = updater.StateSucceeded
 				current.Run.Message = ""
 				current.Run.FinishedAt = updater.Now()
 				current.Current = state.Run.To
-				current.Latest = state.Run.To
+				if current.Latest == "" || updater.CompareTags(state.Run.To, current.Latest) > 0 {
+					current.Latest = state.Run.To
+				}
 				envBackup := state.Recovery.EnvBackupPath
 				current.Recovery = nil
 				if saveErr := e.Store.Save(current); saveErr != nil {
@@ -294,7 +296,9 @@ func (e *Engine) execute(ctx context.Context, run *updater.Run) {
 			state.Run.FinishedAt = updater.Now()
 		}
 		state.Current = run.To
-		state.Latest = run.To
+		if state.Latest == "" || updater.CompareTags(run.To, state.Latest) > 0 {
+			state.Latest = run.To
+		}
 		state.Recovery = nil
 		if saveErr := e.Store.Save(state); saveErr != nil {
 			slog.Warn("failed to save succeeded state", "error", saveErr.Error())
@@ -337,7 +341,7 @@ func (e *Engine) rollback(ctx context.Context, id string, raw []byte, oldImageRe
 		e.clearRecovery(id)
 		e.finish(id, func(r *updater.Run) {
 			r.State = updater.StateFailed
-			r.Message = reason + "；同时无法恢复旧 .env：" + err.Error()
+			r.Message = withBackupHint(reason+"；同时无法恢复旧 .env："+err.Error(), r.BackupPath)
 		})
 		return
 	}
@@ -345,7 +349,7 @@ func (e *Engine) rollback(ctx context.Context, id string, raw []byte, oldImageRe
 		e.clearRecovery(id)
 		e.finish(id, func(r *updater.Run) {
 			r.State = updater.StateFailed
-			r.Message = reason + "；回滚启动失败：" + err.Error()
+			r.Message = withBackupHint(reason+"；回滚启动失败："+err.Error(), r.BackupPath)
 		})
 		return
 	}
@@ -353,7 +357,7 @@ func (e *Engine) rollback(ctx context.Context, id string, raw []byte, oldImageRe
 		e.clearRecovery(id)
 		e.finish(id, func(r *updater.Run) {
 			r.State = updater.StateFailed
-			r.Message = reason + "；回滚后核心仍未恢复健康：" + err.Error()
+			r.Message = withBackupHint(reason+"；回滚后核心仍未恢复健康："+err.Error(), r.BackupPath)
 		})
 		return
 	}
@@ -408,6 +412,21 @@ func (e *Engine) healthVersion(ctx context.Context) string {
 		return ""
 	}
 	return version
+}
+
+func isSameStableVersion(health, target string) bool {
+	if health == "" || !updater.StableTag(target) {
+		return false
+	}
+	normalized := "v" + strings.TrimPrefix(health, "v")
+	return updater.StableTag(normalized) && updater.CompareTags(normalized, target) == 0
+}
+
+func withBackupHint(message, backupPath string) string {
+	if backupPath == "" {
+		return message
+	}
+	return message + "；更新前备份位于 " + backupPath + "（如涉及数据库结构变更请按备份离线恢复）"
 }
 
 func newRunID() string {
