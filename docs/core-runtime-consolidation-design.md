@@ -476,4 +476,4 @@ services:
 
 1. 方案已于 2026-11-30 确认，并按 **阶段 1 → 阶段 2 → 阶段 3** 顺序完成，每阶段跑完验证门禁再进入下一阶段。
 2. 与提案的两处偏差（均已落地，正文按最终实现描述）：更新边车从「3 个镜像」收敛为 2 个，`build`/`render`/`media`/`inspect`/`upload` 全部进 `core`；内存门槛从 8 GiB 硬拒绝改为 2/4/8/16 GiB 只警告。
-3. 收尾时补修的三处缺陷（执行器错误码优先级、安装目录/`.env` 属主、`go.mod` 残留依赖）记在[证据](evidence/core-runtime-consolidation-2026-11-30.md)第 5 节。
+3. 收尾与首轮 CI 期间补修的缺陷（执行器错误码优先级、安装目录/`.env` 属主、`go.mod` 残留依赖、执行器工作目录、`theme-inspect` 入队类型、Node 版本校验范围、备份代码清单，以及四处 CI 配置问题）逐条记在[证据](evidence/core-runtime-consolidation-2026-11-30.md)第 5、5b 节。
