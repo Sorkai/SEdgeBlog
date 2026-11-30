@@ -53,6 +53,13 @@ func TestStoreRejectsUnreadableState(t *testing.T) {
 	if _, err := NewStore(dir).Load(); err == nil {
 		t.Fatal("corrupt state was accepted")
 	}
+	symDir := t.TempDir()
+	realFile := filepath.Join(symDir, "real.json")
+	_ = os.WriteFile(realFile, []byte(`{"current":"v1.0.0"}`), 0o600)
+	_ = os.Symlink(realFile, filepath.Join(symDir, "state.json"))
+	if _, err := NewStore(symDir).Load(); err == nil {
+		t.Fatal("symlink state.json was accepted")
+	}
 }
 
 // A sidecar restart in the middle of an update must not leave the admin page

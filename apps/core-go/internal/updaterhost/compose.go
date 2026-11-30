@@ -22,6 +22,22 @@ const envImageKey = "SEDGE_CORE_IMAGE="
 
 func envPath(dir string) string { return filepath.Join(dir, ".env") }
 
+func stripEnvValue(raw string) string {
+	val := strings.TrimSpace(raw)
+	if len(val) >= 2 && ((val[0] == '"' && val[len(val)-1] == '"') || (val[0] == '\'' && val[len(val)-1] == '\'')) {
+		return val[1 : len(val)-1]
+	}
+	for _, sep := range []string{" #", "\t#"} {
+		if idx := strings.Index(val, sep); idx >= 0 {
+			val = strings.TrimSpace(val[:idx])
+		}
+	}
+	if len(val) >= 2 && ((val[0] == '"' && val[len(val)-1] == '"') || (val[0] == '\'' && val[len(val)-1] == '\'')) {
+		val = val[1 : len(val)-1]
+	}
+	return val
+}
+
 func readEnv(dir string) ([]byte, string, error) {
 	raw, err := os.ReadFile(envPath(dir))
 	if err != nil {
@@ -31,7 +47,7 @@ func readEnv(dir string) ([]byte, string, error) {
 	for _, line := range strings.Split(string(raw), "\n") {
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, envImageKey) {
-			current = strings.TrimPrefix(trimmed, envImageKey)
+			current = stripEnvValue(strings.TrimPrefix(trimmed, envImageKey))
 		}
 	}
 	return raw, current, nil
@@ -128,6 +144,8 @@ func (d *Docker) run(ctx context.Context, timeout time.Duration, args ...string)
 		"PATH=/usr/local/bin:/usr/bin:/bin",
 		"HOME=/tmp",
 		"DOCKER_CONFIG=" + d.configDir(),
+		"GOMAXPROCS=1",
+		"GOMEMLIMIT=64MiB",
 	}
 	var stdout, stderr bytes.Buffer
 	command.Stdout = &limitedWriter{buffer: &stdout, limit: 1 << 20}
@@ -140,18 +158,28 @@ func (d *Docker) run(ctx context.Context, timeout time.Duration, args ...string)
 		if message == "" {
 			message = "docker command failed"
 		}
-		return "", errors.New(sanitize(message))
+		return "", errors.New(sanitizeWithSecrets(message, d.RegistryPass))
 	}
 	return strings.TrimSpace(stdout.String()), nil
 }
 
 // sanitize keeps log output free of registry credentials that a CLI may echo.
 func sanitize(message string) string {
+	return sanitizeWithSecrets(message)
+}
+
+func sanitizeWithSecrets(message string, extraSecrets ...string) string {
+	for _, secret := range extraSecrets {
+		if secret != "" {
+			message = strings.ReplaceAll(message, secret, "[redacted]")
+		}
+	}
 	if len(message) > 800 {
 		message = message[:800]
 	}
 	for _, line := range strings.Split(message, "\n") {
-		if strings.Contains(line, "Authorization") || strings.Contains(line, "password") {
+		lower := strings.ToLower(line)
+		if strings.Contains(lower, "authorization") || strings.Contains(lower, "bearer") || strings.Contains(lower, "token") || strings.Contains(lower, "password") {
 			return "docker command failed (details redacted)"
 		}
 	}
@@ -167,6 +195,7 @@ func (d *Docker) Pull(ctx context.Context, image string) error {
 		if err := writeDockerAuthConfig(d.configDir(), repo, d.RegistryUser, d.RegistryPass); err != nil {
 			return err
 		}
+		defer func() { _ = os.Remove(filepath.Join(d.configDir(), "config.json")) }()
 	}
 	_, err := d.run(ctx, 10*time.Minute, "pull", image)
 	return err
@@ -285,8 +314,8 @@ func backupCore(ctx context.Context, coreURL, token string) (Backup, error) {
 	return envelope.Data, nil
 }
 
-func readCoreToken(stateDir string) string {
-	raw, err := os.ReadFile(filepath.Join(stateDir, "core-token"))
+func readCoreToken(tokenPath string) string {
+	raw, err := readRegularBounded(tokenPath, 128)
 	if err != nil {
 		return ""
 	}

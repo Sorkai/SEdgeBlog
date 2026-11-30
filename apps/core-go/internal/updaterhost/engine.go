@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -20,12 +22,13 @@ type Engine struct {
 	Docker   *Docker
 	Store    *Store
 	mu       sync.Mutex
+	checkMu  sync.Mutex
+	wg       sync.WaitGroup
 }
 
 func NewEngine(options Options) (*Engine, error) {
 	store := NewStore(options.StateDir)
-	store.Cleanup()
-	return &Engine{
+	e := &Engine{
 		Options:  options,
 		Registry: NewRegistry(options.Repository, options.RegistryUser, options.RegistryPass, nil),
 		Docker: &Docker{
@@ -37,7 +40,58 @@ func NewEngine(options Options) (*Engine, error) {
 			RegistryPass: options.RegistryPass,
 		},
 		Store: store,
-	}, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	e.Recover(ctx)
+	return e, nil
+}
+
+// Wait blocks until any in-flight update or rollback goroutine finishes.
+func (e *Engine) Wait() {
+	e.wg.Wait()
+}
+
+// Recover reconciles an interrupted update left behind by a sidecar crash.
+func (e *Engine) Recover(ctx context.Context) {
+	state, err := e.Store.Load()
+	if err != nil {
+		slog.Warn("failed to load updater state on startup", "error", err.Error())
+		return
+	}
+	if state.Run == nil {
+		return
+	}
+	if state.Run.State == updater.StateRestarting && state.Recovery != nil && state.Recovery.RunID == state.Run.ID {
+		if health := e.healthVersion(ctx); health != "" && health == state.Run.To {
+			e.mu.Lock()
+			if current, loadErr := e.Store.Load(); loadErr == nil && current.Run != nil && current.Run.ID == state.Run.ID {
+				current.Run.State = updater.StateSucceeded
+				current.Run.Message = ""
+				current.Run.FinishedAt = updater.Now()
+				current.Current = state.Run.To
+				current.Latest = state.Run.To
+				envBackup := state.Recovery.EnvBackupPath
+				current.Recovery = nil
+				if saveErr := e.Store.Save(current); saveErr != nil {
+					slog.Warn("failed to persist recovered success state", "error", saveErr.Error())
+				} else if envBackup != "" {
+					_ = removeEnvBackup(envBackup)
+				}
+			}
+			e.mu.Unlock()
+			return
+		}
+		if state.Recovery.EnvBackupPath != "" {
+			if raw, readErr := readRegularBounded(state.Recovery.EnvBackupPath, 1<<20); readErr == nil {
+				e.rollback(ctx, state.Run.ID, raw, state.Recovery.OldImageRef, state.Recovery.OldImageID, state.Recovery.EnvBackupPath, "更新边车重启，未检测到新版本健康就绪，已自动回滚")
+				return
+			} else {
+				slog.Warn("failed to read persisted .env.bak for crash recovery", "error", readErr.Error())
+			}
+		}
+	}
+	e.Store.Cleanup()
 }
 
 func (e *Engine) Status(ctx context.Context) (updater.Status, error) {
@@ -65,6 +119,8 @@ func (e *Engine) Status(ctx context.Context) (updater.Status, error) {
 }
 
 func (e *Engine) Check(ctx context.Context) (updater.CheckResult, error) {
+	e.checkMu.Lock()
+	defer e.checkMu.Unlock()
 	tags, err := e.Registry.Tags(ctx)
 	if err != nil {
 		return updater.CheckResult{}, err
@@ -117,9 +173,11 @@ func (e *Engine) Apply(ctx context.Context, tag string) (updater.Run, error) {
 	}
 	state.Run = run
 	state.Current = from
+	state.Recovery = nil
 	if err = e.Store.Save(state); err != nil {
 		return updater.Run{}, err
 	}
+	e.wg.Add(1)
 	go e.execute(context.WithoutCancel(ctx), run)
 	return *run, nil
 }
@@ -135,7 +193,25 @@ func (e *Engine) Run(ctx context.Context, id string) (updater.Run, error) {
 	return *state.Run, nil
 }
 
+func (e *Engine) coreTokenPath() string {
+	if e.Options.CoreTokenFile != "" {
+		return e.Options.CoreTokenFile
+	}
+	if e.Options.Socket != "" {
+		return filepath.Join(filepath.Dir(e.Options.Socket), "core-token")
+	}
+	return filepath.Join(e.Options.StateDir, "core-token")
+}
+
+func removeEnvBackup(path string) error {
+	if path == "" {
+		return nil
+	}
+	return os.Remove(path)
+}
+
 func (e *Engine) execute(ctx context.Context, run *updater.Run) {
+	defer e.wg.Done()
 	// The HTTP request that started the update has already returned; a generous
 	// ceiling still prevents a wedged Docker call from pinning the lock forever.
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
@@ -149,7 +225,7 @@ func (e *Engine) execute(ctx context.Context, run *updater.Run) {
 	image := e.Options.Repository + ":" + run.To
 
 	e.setPhase(run.ID, updater.StateBackingUp)
-	backup, err := backupCore(ctx, e.Options.CoreURL, readCoreToken(e.Options.StateDir))
+	backup, err := backupCore(ctx, e.Options.CoreURL, readCoreToken(e.coreTokenPath()))
 	if err != nil {
 		fail("数据库备份失败，已中止更新：" + err.Error())
 		return
@@ -175,17 +251,39 @@ func (e *Engine) execute(ctx context.Context, run *updater.Run) {
 		return
 	}
 
-	e.setPhase(run.ID, updater.StateRestarting)
+	envBackupPath := envPath(e.Options.ComposeDir) + ".bak"
+	if err = atomicWrite(envBackupPath, raw); err != nil {
+		fail("写入 .env.bak 失败，站点保持原版本：" + err.Error())
+		return
+	}
+
+	e.mu.Lock()
+	if state, loadErr := e.Store.Load(); loadErr == nil && state.Run != nil && state.Run.ID == run.ID {
+		state.Run.State = updater.StateRestarting
+		state.Recovery = &RecoveryState{
+			RunID:         run.ID,
+			OldImageRef:   oldImageRef,
+			OldImageID:    oldImageID,
+			EnvBackupPath: envBackupPath,
+		}
+		if saveErr := e.Store.Save(state); saveErr != nil {
+			slog.Warn("failed to save restarting recovery state", "error", saveErr.Error())
+		}
+	}
+	e.mu.Unlock()
+
 	if err = atomicWrite(envPath(e.Options.ComposeDir), patched); err != nil {
+		_ = removeEnvBackup(envBackupPath)
+		e.clearRecovery(run.ID)
 		fail("写入 .env 失败，站点保持原版本：" + err.Error())
 		return
 	}
 	if err = e.Docker.ComposeUp(ctx); err != nil {
-		e.rollback(ctx, run.ID, raw, oldImageRef, oldImageID, "编排未能启动新核心："+err.Error())
+		e.rollback(ctx, run.ID, raw, oldImageRef, oldImageID, envBackupPath, "编排未能启动新核心："+err.Error())
 		return
 	}
 	if err = waitHealthy(ctx, e.Options.HealthURL, 90*time.Second); err != nil {
-		e.rollback(ctx, run.ID, raw, oldImageRef, oldImageID, "新版本健康检查未通过："+err.Error())
+		e.rollback(ctx, run.ID, raw, oldImageRef, oldImageID, envBackupPath, "新版本健康检查未通过："+err.Error())
 		return
 	}
 	e.mu.Lock()
@@ -197,40 +295,70 @@ func (e *Engine) execute(ctx context.Context, run *updater.Run) {
 		}
 		state.Current = run.To
 		state.Latest = run.To
-		_ = e.Store.Save(state)
+		state.Recovery = nil
+		if saveErr := e.Store.Save(state); saveErr != nil {
+			slog.Warn("failed to save succeeded state", "error", saveErr.Error())
+		}
 	}
 	e.mu.Unlock()
+	_ = removeEnvBackup(envBackupPath)
 	slog.Info("update succeeded", "from", run.From, "to", run.To, "backup", backup.Path)
 }
 
-func (e *Engine) rollback(ctx context.Context, id string, raw []byte, oldImageRef, oldImageID, reason string) {
+func (e *Engine) clearRecovery(id string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	state, err := e.Store.Load()
+	if err != nil {
+		return
+	}
+	if state.Recovery != nil && state.Recovery.RunID == id {
+		state.Recovery = nil
+		if saveErr := e.Store.Save(state); saveErr != nil {
+			slog.Warn("failed to clear recovery state", "error", saveErr.Error())
+		}
+	}
+}
+
+func (e *Engine) rollback(ctx context.Context, id string, raw []byte, oldImageRef, oldImageID, envBackupPath, reason string) {
+	// Rollback must survive a parent context whose budget was spent during
+	// the failed upgrade attempt.
+	rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Minute)
+	defer cancel()
 	e.setPhase(id, updater.StateRestarting)
 	if oldImageID != "" && oldImageRef != "" {
 		// Re-pin the old tag to the exact pre-update image ID in case the tag
 		// was overwritten or untagged locally.
-		_ = e.Docker.Tag(ctx, oldImageID, oldImageRef)
+		if tagErr := e.Docker.Tag(rollbackCtx, oldImageID, oldImageRef); tagErr != nil {
+			slog.Warn("failed to re-pin old image tag during rollback", "imageID", oldImageID, "ref", oldImageRef, "error", tagErr.Error())
+		}
 	}
 	if err := atomicWrite(envPath(e.Options.ComposeDir), raw); err != nil {
+		e.clearRecovery(id)
 		e.finish(id, func(r *updater.Run) {
 			r.State = updater.StateFailed
 			r.Message = reason + "；同时无法恢复旧 .env：" + err.Error()
 		})
 		return
 	}
-	if err := e.Docker.ComposeUp(ctx); err != nil {
+	if err := e.Docker.ComposeUp(rollbackCtx); err != nil {
+		e.clearRecovery(id)
 		e.finish(id, func(r *updater.Run) {
 			r.State = updater.StateFailed
 			r.Message = reason + "；回滚启动失败：" + err.Error()
 		})
 		return
 	}
-	if err := waitHealthy(ctx, e.Options.HealthURL, 90*time.Second); err != nil {
+	if err := waitHealthy(rollbackCtx, e.Options.HealthURL, 90*time.Second); err != nil {
+		e.clearRecovery(id)
 		e.finish(id, func(r *updater.Run) {
 			r.State = updater.StateFailed
 			r.Message = reason + "；回滚后核心仍未恢复健康：" + err.Error()
 		})
 		return
 	}
+	_ = removeEnvBackup(envBackupPath)
+	e.clearRecovery(id)
 	e.finish(id, func(r *updater.Run) {
 		r.State = updater.StateRolledBack
 		r.Message = reason
@@ -250,7 +378,9 @@ func (e *Engine) update(id string, change func(*updater.Run)) {
 		return
 	}
 	change(state.Run)
-	_ = e.Store.Save(state)
+	if saveErr := e.Store.Save(state); saveErr != nil {
+		slog.Warn("failed to persist updater run state", "runId", id, "error", saveErr.Error())
+	}
 }
 
 func (e *Engine) finish(id string, change func(*updater.Run)) {

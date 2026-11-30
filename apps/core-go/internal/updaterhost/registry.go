@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"sort"
@@ -34,6 +35,13 @@ func NewRegistry(repository, username, password string, client *http.Client) *Re
 	if client == nil {
 		client = &http.Client{Timeout: 20 * time.Second}
 	}
+	if client.CheckRedirect == nil {
+		cloned := *client
+		cloned.CheckRedirect = func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		}
+		client = &cloned
+	}
 	return &Registry{Repository: repository, Username: username, Password: password, HTTP: client}
 }
 
@@ -49,10 +57,17 @@ func (r *Registry) Tags(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	seen := map[string]bool{}
+	visited := map[string]bool{}
 	stable := []string{}
-	endpoint := "https://" + host + "/v2/" + path + "/tags/list"
+	endpoint := "https://" + host + "/v2/" + path + "/tags/list?n=1000"
 	const maxPages = 20
 	for page := 0; page < maxPages && endpoint != ""; page++ {
+		if visited[endpoint] {
+			slog.Warn("registry pagination loop detected", "endpoint", endpoint)
+			endpoint = ""
+			break
+		}
+		visited[endpoint] = true
 		body, nextLink, err := r.get(ctx, endpoint, path)
 		if err != nil {
 			return nil, err
@@ -69,82 +84,84 @@ func (r *Registry) Tags(ctx context.Context) ([]string, error) {
 		}
 		endpoint = resolveNextLink(endpoint, host, nextLink)
 	}
+	if endpoint != "" {
+		slog.Warn("registry tags pagination truncated at page cap", "maxPages", maxPages, "repository", r.Repository)
+	}
 	sort.Slice(stable, func(i, j int) bool { return updater.CompareTags(stable[i], stable[j]) > 0 })
 	return stable, nil
 }
 
-func (r *Registry) get(ctx context.Context, endpoint, path string) ([]byte, string, error) {
+func (r *Registry) get(ctx context.Context, endpoint, path string) ([]byte, []string, error) {
 	for attempt := 0; attempt < 2; attempt++ {
 		request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 		if err != nil {
-			return nil, "", err
+			return nil, nil, err
 		}
 		if token := r.cachedToken(path); token != "" {
 			request.Header.Set("Authorization", "Bearer "+token)
 		}
 		response, err := r.HTTP.Do(request)
 		if err != nil {
-			return nil, "", errors.New("registry unavailable")
+			return nil, nil, errors.New("registry unavailable")
 		}
 		if response.StatusCode == http.StatusUnauthorized && attempt == 0 {
-			challenge := response.Header.Get("Www-Authenticate")
+			challenges := response.Header.Values("Www-Authenticate")
 			_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 1<<16))
 			_ = response.Body.Close()
-			if err = r.authenticate(ctx, challenge, path); err != nil {
-				return nil, "", err
+			if err = r.authenticateAny(ctx, challenges, path); err != nil {
+				return nil, nil, err
 			}
 			continue
 		}
 		defer func() { _ = response.Body.Close() }()
 		if response.StatusCode != http.StatusOK {
 			_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 1<<16))
-			return nil, "", fmt.Errorf("registry answered HTTP %d", response.StatusCode)
+			return nil, nil, fmt.Errorf("registry answered HTTP %d", response.StatusCode)
 		}
 		body, err := io.ReadAll(io.LimitReader(response.Body, 4<<20))
 		if err != nil {
-			return nil, "", errors.New("registry response unreadable")
+			return nil, nil, errors.New("registry response unreadable")
 		}
-		return body, response.Header.Get("Link"), nil
+		return body, response.Header.Values("Link"), nil
 	}
-	return nil, "", errors.New("registry authentication failed")
+	return nil, nil, errors.New("registry authentication failed")
 }
 
-func resolveNextLink(current, allowedHost, header string) string {
-	if header == "" {
-		return ""
-	}
-	for _, entry := range strings.Split(header, ",") {
-		parts := strings.Split(entry, ";")
-		if len(parts) < 2 {
-			continue
-		}
-		isNext := false
-		for _, p := range parts[1:] {
-			if strings.EqualFold(strings.TrimSpace(p), `rel="next"`) || strings.EqualFold(strings.TrimSpace(p), "rel=next") {
-				isNext = true
-				break
+func resolveNextLink(current, allowedHost string, headers []string) string {
+	for _, header := range headers {
+		for _, entry := range splitOutsideQuotes(header, ',') {
+			parts := splitOutsideQuotes(entry, ';')
+			if len(parts) < 2 {
+				continue
 			}
+			isNext := false
+			for _, p := range parts[1:] {
+				if strings.EqualFold(strings.TrimSpace(p), `rel="next"`) || strings.EqualFold(strings.TrimSpace(p), "rel=next") {
+					isNext = true
+					break
+				}
+			}
+			if !isNext {
+				continue
+			}
+			raw := strings.TrimSpace(parts[0])
+			if !strings.HasPrefix(raw, "<") || !strings.HasSuffix(raw, ">") {
+				continue
+			}
+			ref, err := url.Parse(raw[1 : len(raw)-1])
+			if err != nil {
+				continue
+			}
+			base, err := url.Parse(current)
+			if err != nil {
+				continue
+			}
+			resolved := base.ResolveReference(ref)
+			if resolved.Scheme != "https" || resolved.Host != allowedHost {
+				return ""
+			}
+			return resolved.String()
 		}
-		if !isNext {
-			continue
-		}
-		raw := strings.TrimSpace(parts[0])
-		if !strings.HasPrefix(raw, "<") || !strings.HasSuffix(raw, ">") {
-			continue
-		}
-		ref, err := url.Parse(raw[1 : len(raw)-1])
-		if err != nil {
-			continue
-		}
-		base, err := url.Parse(current)
-		if err != nil {
-			continue
-		}
-		resolved := base.ResolveReference(ref)
-		if resolved.Scheme != "https" || resolved.Host != allowedHost {
-			return ""
-		}
-		return resolved.String()
 	}
 	return ""
 }
@@ -158,6 +175,25 @@ func (r *Registry) cachedToken(path string) string {
 	return r.token
 }
 
+func (r *Registry) authenticateAny(ctx context.Context, challenges []string, path string) error {
+	var lastErr error
+	for _, header := range challenges {
+		scheme, params, err := parseChallenge(header)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if strings.EqualFold(scheme, "Bearer") {
+			return r.authenticateParams(ctx, params, path)
+		}
+		lastErr = errors.New("registry requires unsupported authentication")
+	}
+	if lastErr != nil {
+		return lastErr
+	}
+	return errors.New("registry challenge invalid")
+}
+
 func (r *Registry) authenticate(ctx context.Context, challenge, path string) error {
 	scheme, params, err := parseChallenge(challenge)
 	if err != nil {
@@ -166,6 +202,10 @@ func (r *Registry) authenticate(ctx context.Context, challenge, path string) err
 	if !strings.EqualFold(scheme, "Bearer") {
 		return errors.New("registry requires unsupported authentication")
 	}
+	return r.authenticateParams(ctx, params, path)
+}
+
+func (r *Registry) authenticateParams(ctx context.Context, params map[string]string, path string) error {
 	realm := params["realm"]
 	if !strings.HasPrefix(realm, "https://") {
 		return errors.New("registry token realm must be HTTPS")
@@ -231,7 +271,7 @@ func parseChallenge(raw string) (string, map[string]string, error) {
 		return "", nil, errors.New("registry challenge invalid")
 	}
 	params := map[string]string{}
-	for _, entry := range strings.Split(parts[1], ",") {
+	for _, entry := range splitOutsideQuotes(parts[1], ',') {
 		key, value, ok := strings.Cut(strings.TrimSpace(entry), "=")
 		if !ok {
 			continue
@@ -239,6 +279,41 @@ func parseChallenge(raw string) (string, map[string]string, error) {
 		params[strings.ToLower(strings.TrimSpace(key))] = strings.Trim(strings.TrimSpace(value), `"`)
 	}
 	return parts[0], params, nil
+}
+
+func splitOutsideQuotes(input string, sep byte) []string {
+	var out []string
+	inQuotes := false
+	escaped := false
+	inAngle := false
+	start := 0
+	for i := 0; i < len(input); i++ {
+		c := input[i]
+		if escaped {
+			escaped = false
+			continue
+		}
+		if c == '\\' && inQuotes {
+			escaped = true
+			continue
+		}
+		if c == '"' {
+			inQuotes = !inQuotes
+			continue
+		}
+		if !inQuotes {
+			if c == '<' {
+				inAngle = true
+			} else if c == '>' {
+				inAngle = false
+			} else if c == sep && !inAngle {
+				out = append(out, input[start:i])
+				start = i + 1
+			}
+		}
+	}
+	out = append(out, input[start:])
+	return out
 }
 
 func splitRepository(repository string) (host, path string, err error) {

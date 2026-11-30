@@ -112,6 +112,32 @@ func TestReadEnvReportsCurrentImage(t *testing.T) {
 	}
 }
 
+func TestReadEnvStripsCommentsAndQuotes(t *testing.T) {
+	dir := t.TempDir()
+	content := "SEDGE_CORE_IMAGE=\"registry/sedge-core:v1.2.3\" # pinned\n"
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, current, err := readEnv(dir)
+	if err != nil {
+		t.Fatalf("readEnv: %v", err)
+	}
+	if current != "registry/sedge-core:v1.2.3" {
+		t.Fatalf("current = %q, want registry/sedge-core:v1.2.3", current)
+	}
+	content2 := "SEDGE_CORE_IMAGE=registry/sedge-core:v1.2.4 # note\n"
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte(content2), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, current2, err := readEnv(dir)
+	if err != nil {
+		t.Fatalf("readEnv: %v", err)
+	}
+	if current2 != "registry/sedge-core:v1.2.4" {
+		t.Fatalf("current2 = %q, want registry/sedge-core:v1.2.4", current2)
+	}
+}
+
 func TestSanitizeRedactsCredentials(t *testing.T) {
 	if got := sanitize("Error: Authorization: Basic abc"); !strings.Contains(got, "redacted") {
 		t.Fatalf("sanitize = %q, want a redaction notice", got)

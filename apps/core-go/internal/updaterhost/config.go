@@ -17,6 +17,7 @@ import (
 type Options struct {
 	Socket         string
 	StateDir       string
+	CoreTokenFile  string
 	ComposeDir     string
 	ComposeFile    string
 	ComposeProject string
@@ -32,6 +33,7 @@ func FromEnv() (Options, error) {
 	o := Options{
 		Socket:         os.Getenv("SEDGE_UPDATER_SOCKET"),
 		StateDir:       os.Getenv("SEDGE_UPDATER_STATE"),
+		CoreTokenFile:  os.Getenv("SEDGE_CORE_TOKEN_FILE"),
 		ComposeDir:     os.Getenv("SEDGE_COMPOSE_DIR"),
 		ComposeFile:    os.Getenv("SEDGE_COMPOSE_FILE"),
 		ComposeProject: os.Getenv("SEDGE_COMPOSE_PROJECT"),
@@ -46,7 +48,10 @@ func FromEnv() (Options, error) {
 		o.Socket = "/updater-socket/updater.sock"
 	}
 	if o.StateDir == "" {
-		o.StateDir = "/updater-socket"
+		o.StateDir = "/updater-state"
+	}
+	if o.CoreTokenFile == "" {
+		o.CoreTokenFile = filepath.Join(filepath.Dir(o.Socket), "core-token")
 	}
 	if o.ComposeFile == "" {
 		o.ComposeFile = "docker-compose.yml"

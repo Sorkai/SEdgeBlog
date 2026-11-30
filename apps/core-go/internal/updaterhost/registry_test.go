@@ -217,22 +217,61 @@ func TestReadHealthVersionParsesVersion(t *testing.T) {
 	}
 }
 
-func TestReadCoreTokenRequiresSixtyFourCharacters(t *testing.T) {
+func TestReadCoreTokenRequiresSixtyFourCharactersAndRejectsSymlinks(t *testing.T) {
 	dir := t.TempDir()
-	if got := readCoreToken(dir); got != "" {
+	tokenFile := filepath.Join(dir, "core-token")
+	if got := readCoreToken(tokenFile); got != "" {
 		t.Fatalf("missing token = %q", got)
 	}
 	if err := writeFile(t, dir, "core-token", "short\n"); err != nil {
 		t.Fatal(err)
 	}
-	if got := readCoreToken(dir); got != "" {
+	if got := readCoreToken(tokenFile); got != "" {
 		t.Fatalf("short token = %q, want empty", got)
 	}
 	if err := writeFile(t, dir, "core-token", strings.Repeat("b", 64)+"\n"); err != nil {
 		t.Fatal(err)
 	}
-	if got := readCoreToken(dir); got != strings.Repeat("b", 64) {
+	if got := readCoreToken(tokenFile); got != strings.Repeat("b", 64) {
 		t.Fatalf("token = %q", got)
+	}
+	// Symlink attack must be rejected by O_NOFOLLOW.
+	linkPath := filepath.Join(dir, "sym-token")
+	if err := os.Symlink(tokenFile, linkPath); err != nil {
+		t.Fatal(err)
+	}
+	if got := readCoreToken(linkPath); got != "" {
+		t.Fatalf("symlink token accepted: %q", got)
+	}
+}
+
+func TestParseChallengeSupportsQuotedCommas(t *testing.T) {
+	scheme, params, err := parseChallenge(`Bearer realm="https://registry.example/token",service="registry",scope="repository:a/b:pull,push"`)
+	if err != nil {
+		t.Fatalf("parseChallenge: %v", err)
+	}
+	if scheme != "Bearer" || params["scope"] != "repository:a/b:pull,push" {
+		t.Fatalf("unexpected params: %s %+v", scheme, params)
+	}
+}
+
+func TestRegistryBlocksHTTPRedirects(t *testing.T) {
+	redirected := false
+	target := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		redirected = true
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer target.Close()
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL, http.StatusFound)
+	}))
+	defer server.Close()
+	registry := NewRegistry(strings.TrimPrefix(server.URL, "https://")+"/repo", "", "", server.Client())
+	if _, err := registry.Tags(context.Background()); err == nil {
+		t.Fatal("expected redirect to be rejected")
+	}
+	if redirected {
+		t.Fatal("client followed HTTP redirect")
 	}
 }
 

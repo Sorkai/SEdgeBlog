@@ -1,9 +1,12 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/subtle"
 	"net"
 	"net/http"
+	"sync"
+	"time"
 
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/apierr"
 )
@@ -15,6 +18,7 @@ func (a *App) registerInternalBackup() {
 	if a.options.InternalToken == "" {
 		return
 	}
+	var mu sync.Mutex
 	a.mux.HandleFunc("POST /internal/backup", func(w http.ResponseWriter, r *http.Request) {
 		if !isInternalPeer(r.RemoteAddr) {
 			writeError(w, apierr.New(403, "FORBIDDEN", "仅允许内部网络访问"))
@@ -25,7 +29,14 @@ func (a *App) registerInternalBackup() {
 			writeError(w, apierr.New(401, "AUTH_REQUIRED", "需要更新边车凭据"))
 			return
 		}
-		receipt, err := a.Operations.CreateBackup(r.Context())
+		if !mu.TryLock() {
+			writeError(w, apierr.New(409, "BACKUP_IN_PROGRESS", "已有备份任务正在进行，请稍后重试"))
+			return
+		}
+		defer mu.Unlock()
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+		defer cancel()
+		receipt, err := a.Operations.CreateBackup(ctx)
 		if err != nil {
 			writeError(w, apierr.New(503, "BACKUP_FAILED", "更新前备份失败，请检查数据目录空间"))
 			return
@@ -36,7 +47,7 @@ func (a *App) registerInternalBackup() {
 
 func isInternalPeer(remoteAddr string) bool {
 	if remoteAddr == "" {
-		return true
+		return false
 	}
 	host := remoteAddr
 	if h, _, err := net.SplitHostPort(remoteAddr); err == nil {

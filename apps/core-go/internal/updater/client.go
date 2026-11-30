@@ -9,9 +9,10 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"os"
-	"strings"
+	"regexp"
 )
+
+var runIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,160}$`)
 
 // Client speaks to the sidecar over its Unix socket. The socket is mounted
 // into the core container; a missing socket means the sidecar is not running,
@@ -55,7 +56,7 @@ func (c *Client) call(ctx context.Context, method, path string, in, out any) err
 	}
 	response, err := c.http.Do(request)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) || errors.Is(err, context.Canceled) && ctx.Err() != nil {
+		if ctx.Err() != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
 			return err
 		}
 		return Unavailable
@@ -104,7 +105,7 @@ func (c *Client) Apply(ctx context.Context, tag string) (Run, error) {
 
 func (c *Client) Run(ctx context.Context, id string) (Run, error) {
 	var out Run
-	if strings.TrimSpace(id) == "" || len(id) > 160 {
+	if !runIDPattern.MatchString(id) {
 		return out, &Error{Code: "INVALID_RUN", Message: "更新任务编号无效"}
 	}
 	e := c.call(ctx, http.MethodGet, "/v1/runs/"+id, nil, &out)

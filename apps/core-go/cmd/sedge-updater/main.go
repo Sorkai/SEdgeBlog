@@ -46,5 +46,7 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo})))
-	return updaterhost.Serve(ctx, engine, options.Socket)
+	err = updaterhost.Serve(ctx, engine, options.Socket)
+	engine.Wait()
+	return err
 }
