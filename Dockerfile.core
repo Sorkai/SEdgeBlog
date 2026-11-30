@@ -8,7 +8,7 @@ ARG APT_MIRROR=mirrors.aliyun.com
 ARG NPM_REGISTRY=https://registry.npmmirror.com/
 ARG GOPROXY=https://goproxy.cn,direct
 
-FROM ${NODE_IMAGE} AS assets
+FROM ${NODE_IMAGE} AS node-base
 ARG APT_MIRROR
 ARG NPM_REGISTRY
 WORKDIR /app
@@ -25,23 +25,44 @@ COPY packages/render/package.json ./packages/render/package.json
 COPY packages/publisher/package.json ./packages/publisher/package.json
 COPY packages/theme-sdk/package.json ./packages/theme-sdk/package.json
 COPY packages/theme-tools/package.json ./packages/theme-tools/package.json
-# Dev dependencies stay: `tsx` runs the on-demand executor entry and the SPA
-# build needs vite. The node_modules tree is shared with the runtime stage.
+
+
+FROM node-base AS admin-build
+ARG NPM_REGISTRY
 RUN npm ci --include=dev --no-audit --no-fund --registry="${NPM_REGISTRY}"
 COPY apps/admin/src ./apps/admin/src
 COPY apps/admin/index.html apps/admin/tsconfig.json apps/admin/vite.config.ts ./apps/admin/
+COPY packages/contracts/src ./packages/contracts/src
+COPY packages/render/src ./packages/render/src
+RUN npm run build -w @sedge/admin
+
+
+FROM node-base AS runtime-deps
+ARG NPM_REGISTRY
+# Install production dependencies only for the runtime workspaces (`@sedge/site`,
+# render, contracts, theme tools/sdk) so dev tools (`@playwright/test`, ESLint,
+# Prettier, `@typescript/native`, Vite) and `@sedge/publisher` (`wrangler`/`workerd`)
+# never enter the production core image.
+RUN npm ci --omit=dev \
+      --workspace=apps/site \
+      --workspace=packages/contracts \
+      --workspace=packages/render \
+      --workspace=packages/theme-sdk \
+      --workspace=packages/theme-tools \
+      --include-workspace-root \
+      --no-audit --no-fund --registry="${NPM_REGISTRY}" && \
+    rm -rf apps/admin packages/publisher
 COPY apps/site/src ./apps/site/src
 COPY apps/site/public ./apps/site/public
 COPY apps/site/scripts ./apps/site/scripts
 COPY apps/site/astro.config.mjs apps/site/tsconfig.json ./apps/site/
 COPY packages/contracts/src ./packages/contracts/src
 COPY packages/render/src ./packages/render/src
-COPY packages/publisher/src ./packages/publisher/src
 COPY packages/theme-sdk ./packages/theme-sdk
 COPY packages/theme-tools ./packages/theme-tools
 COPY themes ./themes
 COPY tools/executor-entry.ts tools/executor-io.ts tools/theme-runner-entry.ts tools/theme-runner.ts tools/print-runtime-digest.ts ./tools/
-RUN npm run build -w @sedge/admin
+COPY --from=admin-build /app/apps/admin/dist ./apps/admin/dist
 # The runtime identity is computed once, inside the image that actually renders.
 # The core reads this file at startup instead of trusting a hand-written env var.
 RUN node --import tsx tools/print-runtime-digest.ts > tools/runtime-digest.txt && \
@@ -86,7 +107,7 @@ RUN if [ "$APT_MIRROR" != "deb.debian.org" ]; then \
 COPY --from=core-build /out/sedge /usr/local/bin/sedge
 COPY --from=core-build /out/sedge-image /usr/local/bin/sedge-image
 COPY docs/go-third-party-notices.txt docs/go-dependency-licenses.json /usr/share/licenses/sedge/
-COPY --from=assets /app /app
+COPY --from=runtime-deps /app /app
 # Release metadata is read by `executor-entry.ts --describe`; values are checked
 # by CI before they reach the build.
 RUN printf '{"releaseVersion":"%s","commit":"%s"}\n' "$SEDGE_RELEASE_VERSION" "$SEDGE_RELEASE_COMMIT" > /app/tools/release.json && \

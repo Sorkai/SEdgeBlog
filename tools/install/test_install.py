@@ -101,6 +101,45 @@ class InstallerTests(unittest.TestCase):
                 self.assertEqual(marker['root'], str(root))
                 self.assertEqual(marker['profile'], 'compact')
 
+    def test_image_repo_handles_digests_and_rerun_preserves_live_env_and_targets(self):
+        self.assertEqual(
+            install.image_repo('docker.cnb.cool/sorkai/sedgeblog/sedge-core:v1.2.3@sha256:abcdef01'),
+            'docker.cnb.cool/sorkai/sedgeblog/sedge-core',
+        )
+        self.assertEqual(
+            install.image_repo('localhost:5000/sedge-core@sha256:abcdef01'),
+            'localhost:5000/sedge-core',
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            root = (Path(temporary) / 'sedgeblog').resolve()
+            plan = json.loads(
+                json.dumps(
+                    install.Installation(root).plan(
+                        'https://admin.example',
+                        'standard',
+                        3000,
+                        {
+                            'core': 'registry:5000/sedge-core:v1.2.3@sha256:abcdef01',
+                            'updater': 'registry:5000/sedge-updater:v1.2.3',
+                        },
+                    )
+                )
+            )
+            plan['dockerGid'] = '999'
+            install.Installation(root).apply(plan)
+            self.assertTrue((root / 'updater-state').is_dir())
+            env_text = (root / 'compose/.env').read_text()
+            self.assertIn('SEDGE_IMAGE_REPO=registry:5000/sedge-core', env_text)
+            self.assertIn('SEDGE_GO_MAXPROCS=2', env_text)
+
+            # Simulate updater mutating .env and admin writing targets.json; rerun preserves them.
+            mutated_env = env_text.replace(':v1.2.3@sha256:abcdef01', ':v1.2.4')
+            (root / 'compose/.env').write_text(mutated_env)
+            (root / 'config/targets.json').write_text('[{"id":"t1"}]\n')
+            install.Installation(root).apply(plan)
+            self.assertEqual((root / 'compose/.env').read_text(), mutated_env)
+            self.assertEqual((root / 'config/targets.json').read_text(), '[{"id":"t1"}]\n')
+
 
 if __name__ == '__main__':
     unittest.main()

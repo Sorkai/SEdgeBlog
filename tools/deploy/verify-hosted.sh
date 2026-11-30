@@ -45,7 +45,7 @@ container_id() {
 }
 
 section "目录与权限"
-for name in config data credentials updater-socket; do
+for name in config data credentials updater-socket updater-state; do
   path="$root/$name"
   if [ ! -d "$path" ]; then
     bad "$path 不存在"
@@ -58,14 +58,25 @@ for name in config data credentials updater-socket; do
     bad "$path 属于 $owner，应为 1000:1000（容器以非 root 运行）"
   fi
 done
+if [ -d "$compose_dir" ]; then
+  compose_owner="$(stat -c '%u:%g' "$compose_dir")"
+  if [ "$compose_owner" = '1000:1000' ]; then
+    ok "$compose_dir 属于 1000:1000"
+  else
+    bad "$compose_dir 属于 $compose_owner，应为 1000:1000（updater 需要原子写入 .env 与 .env.bak）"
+  fi
+else
+  bad "$compose_dir 不存在"
+fi
 
 section "环境变量"
 env_file="$compose_dir/.env"
 if [ -f "$env_file" ]; then
   ok "$env_file 存在"
-  for name in SEDGE_ROOT SEDGE_CORE_IMAGE SEDGE_AUTH_ORIGINS SEDGE_AUTH_RP_ID SEDGE_CORE_MEMORY SEDGE_GO_MEMORY_TARGET; do
-    grep -q "^$name=" "$env_file" || warn "$env_file 缺少 $name"
+  for name in SEDGE_ROOT SEDGE_CORE_IMAGE SEDGE_AUTH_ORIGINS SEDGE_AUTH_RP_ID SEDGE_CORE_MEMORY SEDGE_GO_MEMORY_TARGET SEDGE_IMAGE_REPO; do
+    grep -q "^$name=" "$env_file" || bad "$env_file 缺少必填项 $name"
   done
+  grep -q "^SEDGE_GO_MAXPROCS=" "$env_file" || warn "$env_file 缺少 SEDGE_GO_MAXPROCS（将回退默认 2）"
   if grep -q '^SEDGE_CORE_IMAGE=.*:latest$' "$env_file"; then
     warn "SEDGE_CORE_IMAGE 指向 latest；在线更新只认 vX.Y.Z，建议钉稳定版本"
   fi
@@ -87,13 +98,45 @@ if [ -n "$core" ]; then
   ok "core 容器运行中：${core:0:12}"
   state="$(docker inspect --format '{{.State.Status}}' "$core")"
   [ "$state" = 'running' ] || bad "core 状态为 $state"
+  core_uid="$(docker exec "$core" id -u 2>/dev/null || true)"
+  if [ "$core_uid" = '1000' ]; then
+    ok "core 以非 root uid 1000 运行"
+  else
+    bad "core 运行 uid 为 ${core_uid:-unknown}，应为 1000"
+  fi
+  ro_root="$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$core" 2>/dev/null || true)"
+  if [ "$ro_root" = 'true' ]; then
+    ok "core 根文件系统只读"
+  else
+    bad "core 未开启只读根文件系统（ReadonlyRootfs=$ro_root）"
+  fi
+  cap_drop="$(docker inspect --format '{{json .HostConfig.CapDrop}}' "$core" 2>/dev/null || true)"
+  if printf '%s' "$cap_drop" | grep -q '"ALL"'; then
+    ok "core 已丢弃全部 Linux capabilities"
+  else
+    bad "core 未配置 cap_drop: ALL（$cap_drop）"
+  fi
+  if docker exec "$core" sh -c '[ ! -e /var/run/docker.sock ] && ! command -v docker >/dev/null 2>&1' 2>/dev/null; then
+    ok "core 内无 Docker CLI 与 docker.sock"
+  else
+    bad "core 暴露了 Docker CLI 或 /var/run/docker.sock"
+  fi
 else
   bad "没有找到 core 容器"
 fi
 if [ -n "$updater" ]; then
   ok "updater 容器运行中：${updater:0:12}"
   rss="$(docker stats --no-stream --format '{{.MemUsage}}' "$updater" | awk '{print $1}')"
-  echo "         updater 常驻内存 $rss（目标 < 20 MiB）"
+  echo "         updater 常驻内存 $rss（限制 192 MiB）"
+  if [ -S /var/run/docker.sock ] && [ -f "$env_file" ]; then
+    live_gid="$(stat -c '%g' /var/run/docker.sock)"
+    env_gid="$(sed -n 's/^SEDGE_DOCKER_GID=//p' "$env_file" | head -n 1)"
+    if [ "$env_gid" = "$live_gid" ]; then
+      ok "SEDGE_DOCKER_GID=$env_gid 与宿主 docker.sock GID 一致"
+    else
+      bad "SEDGE_DOCKER_GID=$env_gid 与宿主 docker.sock GID ($live_gid) 不一致"
+    fi
+  fi
 else
   warn "updater 未启动；不影响博客读写、构建与发布，仅在线更新不可用"
 fi
@@ -124,15 +167,20 @@ if [ -n "$core" ]; then
   else
     bad "容器内缺少 sedge-image"
   fi
+  if docker exec "$core" ffprobe -version >/dev/null 2>&1; then
+    ok "媒体探测：ffprobe 可用"
+  else
+    bad "容器内缺少 ffprobe 或不可执行"
+  fi
   node_version="$(docker exec "$core" node --version 2>/dev/null || true)"
   if [ -n "$node_version" ]; then
     ok "Node 运行时：$node_version"
   else
     bad "容器内缺少 node（构建与预览不可用）"
   fi
-  # 空闲时不应有子进程残留：一次性任务必须退出。
-  children="$(docker exec "$core" sh -c 'ps -o pid,comm --ppid 1 --no-headers 2>/dev/null | wc -l' 2>/dev/null || echo 0)"
-  if [ "${children:-0}" -le 3 ]; then
+  # 空闲时不应有子进程残留：直接扫描 /proc/[0-9]*，避免依赖 ps 且跳过 PID 1 与探测 sh 自身。
+  children="$(docker exec "$core" sh -c 'c=0; for p in /proc/[0-9]*; do pid=${p#/proc/}; [ "$pid" = 1 ] && continue; [ "$pid" = "$$" ] && continue; c=$((c+1)); done; echo "$c"' 2>/dev/null || echo 0)"
+  if [ "${children:-0}" -le 1 ]; then
     ok "空闲时无遗留子进程（当前 $children 个）"
   else
     warn "核心下仍有 $children 个子进程；刚执行过构建时属正常，持续存在请排查"

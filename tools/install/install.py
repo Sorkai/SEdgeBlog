@@ -153,9 +153,26 @@ database:
   busyTimeout: 5s
 
 updater:
-  memory: 64MiB
+  memory: 192MiB
   cpu: 0.25
 '''
+
+
+def image_repo(reference):
+    no_digest = reference.split('@', 1)[0]
+    last_slash = no_digest.rfind('/')
+    last_colon = no_digest.rfind(':')
+    return no_digest[:last_colon] if last_colon > last_slash else no_digest
+
+
+def preserve_live_file(path, default_data, *, owner=False):
+    if path.is_symlink():
+        raise InstallError(f'拒绝符号链接：{path}')
+    if path.exists():
+        if not path.is_file():
+            raise InstallError(f'现有路径不是普通文件，已保留：{path}')
+        return
+    atomic(path, default_data, owner=owner)
 
 
 def compose_text(origin, port):
@@ -191,6 +208,8 @@ services:
       SEDGE_AUTH_ORIGINS: ${{SEDGE_AUTH_ORIGINS:?set the HTTPS admin origin}}
       ALLOWED_ORIGINS: ${{SEDGE_AUTH_ORIGINS:?set the HTTPS admin origin}}
       SEDGE_AUTH_RP_ID: ${{SEDGE_AUTH_RP_ID:?set the admin hostname}}
+      SEDGE_IMAGE_REPO: ${{SEDGE_IMAGE_REPO:-{DEFAULT_REGISTRY}/sedge-core}}
+      SEDGE_THEME_PREVIEW_ORIGIN: ${{SEDGE_THEME_PREVIEW_ORIGIN:-}}
       SEDGE_ASSET_AVIF: ${{SEDGE_ASSET_AVIF:-0}}
       GOMEMLIMIT: ${{SEDGE_GO_MEMORY_TARGET:-256MiB}}
       GOMAXPROCS: ${{SEDGE_GO_MAXPROCS:-2}}
@@ -218,11 +237,11 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    pids_limit: 64
-    mem_limit: 64m
+    pids_limit: 128
+    mem_limit: 192m
     cpus: '0.25'
     environment:
-      GOMEMLIMIT: 32MiB
+      GOMEMLIMIT: 64MiB
       GOMAXPROCS: '1'
       SEDGE_UPDATER_SOCKET: /updater-socket/updater.sock
       SEDGE_COMPOSE_DIR: /compose
@@ -231,10 +250,11 @@ services:
       SEDGE_IMAGE_REPO: ${{SEDGE_IMAGE_REPO:-{DEFAULT_REGISTRY}/sedge-core}}
       SEDGE_REGISTRY_USERNAME: ${{SEDGE_REGISTRY_USERNAME:-}}
       SEDGE_REGISTRY_PASSWORD: ${{SEDGE_REGISTRY_PASSWORD:-}}
-      SEDGE_UPDATER_STATE: /updater-socket
+      SEDGE_UPDATER_STATE: /updater-state
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ${{SEDGE_ROOT:?set the installation root}}/updater-socket:/updater-socket
+      - ${{SEDGE_ROOT:?set the installation root}}/updater-state:/updater-state
       - ${{SEDGE_COMPOSE_DIR:?set the compose directory}}:/compose
     tmpfs:
       - /tmp:rw,nosuid,nodev,size=16m,mode=1777
@@ -251,11 +271,12 @@ class Installation:
         self.data = self.root / 'data'
         self.credentials = self.root / 'credentials'
         self.socket = self.root / 'updater-socket'
+        self.state = self.root / 'updater-state'
         self.compose_dir = self.root / 'compose'
         self.marker = self.root / 'installation.json'
 
     def directories(self):
-        return (self.root, self.config, self.data, self.credentials, self.socket, self.compose_dir)
+        return (self.root, self.config, self.data, self.credentials, self.socket, self.state, self.compose_dir)
 
     def plan(self, origin, profile, port, images):
         return {
@@ -281,11 +302,8 @@ class Installation:
         for directory in self.directories():
             directory.mkdir(mode=0o700, parents=True, exist_ok=True)
             own(directory)
-        for name, payload in (
-            ('config/resources.yaml', resource_document(plan['profile']).encode()),
-            ('config/targets.json', b'[]\n'),
-        ):
-            once(self.root / name, payload, owner=True)
+        once(self.root / 'config/resources.yaml', resource_document(plan['profile']).encode(), owner=True)
+        preserve_live_file(self.root / 'config/targets.json', b'[]\n', owner=True)
         keyring = self.config / 'security-keyring.json'
         if not keyring.exists():
             key = base64.b64encode(secrets.token_bytes(32)).decode()
@@ -296,7 +314,7 @@ class Installation:
             f'SEDGE_COMPOSE_DIR={self.compose_dir}',
             f'SEDGE_CORE_IMAGE={plan["images"]["core"]}',
             f'SEDGE_UPDATER_IMAGE={plan["images"]["updater"]}',
-            f'SEDGE_IMAGE_REPO={plan["images"]["core"].rsplit(":", 1)[0]}',
+            f'SEDGE_IMAGE_REPO={image_repo(plan["images"]["core"])}',
             f'SEDGE_AUTH_ORIGINS={plan["origin"]}',
             f'SEDGE_AUTH_RP_ID={plan["origin"].split("://", 1)[1].split(":", 1)[0]}',
             f'SEDGE_DOCKER_GID={plan["dockerGid"]}',
@@ -304,10 +322,11 @@ class Installation:
             f'SEDGE_CORE_MEMORY={PRESETS[plan["profile"]]["memory"]}',
             f'SEDGE_CORE_CPU={PRESETS[plan["profile"]]["cpu"]}',
             f'SEDGE_GO_MEMORY_TARGET={PRESETS[plan["profile"]]["go"]}',
+            f'SEDGE_GO_MAXPROCS={PRESETS[plan["profile"]]["cpu"]}',
             'SEDGE_ASSET_AVIF=0',
             '',
         ]
-        once(self.compose_dir / '.env', '\n'.join(env).encode(), owner=True)
+        preserve_live_file(self.compose_dir / '.env', '\n'.join(env).encode(), owner=True)
         marker = {
             'format': FORMAT,
             'root': str(self.root),

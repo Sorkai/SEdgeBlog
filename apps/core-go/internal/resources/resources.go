@@ -119,7 +119,7 @@ func Preset(name string) (Config, error) {
 	c.Database.ReadConnections = p.readConns
 	c.Database.CachePerConnection = 4 * MiB
 	c.Database.BusyTimeout = Duration(5 * time.Second)
-	c.Updater.Memory = 64 * MiB
+	c.Updater.Memory = 192 * MiB
 	c.Updater.CPU = 0.25
 	return c, nil
 }

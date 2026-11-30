@@ -37,6 +37,8 @@ services:
       SEDGE_AUTH_ORIGINS: ${SEDGE_AUTH_ORIGINS:?set the HTTPS admin origin}
       ALLOWED_ORIGINS: ${SEDGE_AUTH_ORIGINS:?set the HTTPS admin origin}
       SEDGE_AUTH_RP_ID: ${SEDGE_AUTH_RP_ID:?set the admin hostname}
+      SEDGE_IMAGE_REPO: ${SEDGE_IMAGE_REPO:-docker.cnb.cool/sorkai/sedgeblog/sedge-core}
+      SEDGE_THEME_PREVIEW_ORIGIN: ${SEDGE_THEME_PREVIEW_ORIGIN:-}
       SEDGE_ASSET_AVIF: ${SEDGE_ASSET_AVIF:-0}
       GOMEMLIMIT: ${SEDGE_GO_MEMORY_TARGET:-256MiB}
       GOMAXPROCS: ${SEDGE_GO_MAXPROCS:-2}
@@ -73,11 +75,11 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    pids_limit: 64
-    mem_limit: 64m
+    pids_limit: 128
+    mem_limit: 192m
     cpus: '0.25'
     environment:
-      GOMEMLIMIT: 32MiB
+      GOMEMLIMIT: 64MiB
       GOMAXPROCS: '1'
       SEDGE_UPDATER_SOCKET: /updater-socket/updater.sock
       SEDGE_COMPOSE_DIR: /compose
@@ -86,12 +88,15 @@ services:
       SEDGE_IMAGE_REPO: ${SEDGE_IMAGE_REPO:-docker.cnb.cool/sorkai/sedgeblog/sedge-core}
       SEDGE_REGISTRY_USERNAME: ${SEDGE_REGISTRY_USERNAME:-}
       SEDGE_REGISTRY_PASSWORD: ${SEDGE_REGISTRY_PASSWORD:-}
-      SEDGE_UPDATER_STATE: /updater-socket
+      SEDGE_UPDATER_STATE: /updater-state
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - type: bind
         source: ${SEDGE_ROOT:?set the installation root}/updater-socket
         target: /updater-socket
+      - type: bind
+        source: ${SEDGE_ROOT:?set the installation root}/updater-state
+        target: /updater-state
       - type: bind
         source: ${SEDGE_COMPOSE_DIR:?set the compose directory}
         target: /compose

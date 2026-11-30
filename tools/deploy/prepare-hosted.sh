@@ -89,10 +89,10 @@ step "创建目录"
 install -d -m 755 "$root"
 # 边车以 1000:1000 运行改写 .env 与上一次的 .env.bak，需要编排目录本身可写。
 install -d -m 755 -o 1000 -g 1000 "$compose_dir"
-for name in config data credentials updater-socket; do
+for name in config data credentials updater-socket updater-state; do
   install -d -m 700 -o 1000 -g 1000 "$root/$name"
 done
-echo "已就绪：config data credentials updater-socket"
+echo "已就绪：config data credentials updater-socket updater-state"
 
 step "拉取镜像 $tag"
 core_image="$registry/sedge-core:$tag"
@@ -139,9 +139,26 @@ else
   echo "已生成：$config/resources.yaml"
 fi
 
-core_memory="$(sed -n 's/^  memory: *//p' "$config/resources.yaml" | head -n 1)"
-core_cpu="$(sed -n 's/^  cpu: *//p' "$config/resources.yaml" | head -n 1)"
-go_target="$(sed -n 's/^  goMemoryTarget: *//p' "$config/resources.yaml" | head -n 1)"
+read_core_yaml_field() {
+  awk -v key="$1:" '
+    /^core:/ { in_core=1; next }
+    in_core && /^[^[:space:]#]/ { in_core=0 }
+    in_core {
+      line=$0
+      sub(/#.*$/, "", line)
+      if (line ~ ("^[[:space:]]+" key "[[:space:]]*")) {
+        sub("^[[:space:]]+" key "[[:space:]]*", "", line)
+        gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
+        print line
+        exit
+      }
+    }
+  ' "$config/resources.yaml"
+}
+
+core_memory="$(read_core_yaml_field memory)"
+core_cpu="$(read_core_yaml_field cpu)"
+go_target="$(read_core_yaml_field goMemoryTarget)"
 [ -n "$core_memory" ] || fail "无法从 resources.yaml 读出 core.memory"
 [ -n "$core_cpu" ] || fail "无法从 resources.yaml 读出 core.cpu"
 [ -n "$go_target" ] || fail "无法从 resources.yaml 读出 core.goMemoryTarget"
@@ -180,6 +197,7 @@ SEDGE_PORT=$port
 SEDGE_CORE_MEMORY=$core_memory
 SEDGE_CORE_CPU=$core_cpu
 SEDGE_GO_MEMORY_TARGET=$go_target
+SEDGE_GO_MAXPROCS=$core_cpu
 SEDGE_ASSET_AVIF=0
 EOF
   chown 1000:1000 "$env_file"
@@ -203,10 +221,10 @@ cat <<EOF
   1. 先建号（核心必须处于停止状态，它独占数据库写锁）：
        把初始密码写进 $config/initial-password 并 chown 1000:1000，然后：
        cd $compose_dir
-       docker compose -p sedgeblog-go run --rm --no-deps core setup \\
+       docker compose -p sedgeblog-go run --rm -T --no-deps core setup \\
          --db=/data/blog.sqlite --username admin --password-file=/run/config/initial-password
      建号成功后删掉 initial-password。
-  2. 启动：docker compose -p sedgeblog-go up -d
+  2. 启动核心：docker compose -p sedgeblog-go up -d core
   3. 自检：sudo bash tools/deploy/verify-hosted.sh --root $root --compose-dir $compose_dir
   4. 需要在线更新时再启动更新边车：docker compose -p sedgeblog-go up -d updater
      不启动它不影响写作、预览、构建与发布。
