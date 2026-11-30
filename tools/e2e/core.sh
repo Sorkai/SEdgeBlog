@@ -16,6 +16,12 @@ runtime=${SEDGE_E2E_RUNTIME:-"$root/.local/e2e-runtime"}
 binary="$runtime/bin/sedge"
 module="$root/apps/core-go"
 
+# CI installs the toolchain into /usr/local/go (see tools/ci/install-go.sh) but
+# each stage gets a fresh shell, so PATH does not survive between them.
+if ! command -v go >/dev/null 2>&1 && [ -x /usr/local/go/bin/go ]; then
+  export PATH="/usr/local/go/bin:$PATH"
+fi
+
 mkdir -p "$runtime/bin"
 
 rebuild=0
@@ -26,6 +32,10 @@ elif [ -n "$(find "$module" -type f \( -name '*.go' -o -name 'go.mod' -o -name '
 fi
 
 if [ "$rebuild" = 1 ]; then
+  command -v go >/dev/null 2>&1 || {
+    echo "[e2e] go toolchain missing; run tools/ci/install-go.sh first" >&2
+    exit 1
+  }
   echo "[e2e] building sedge core" >&2
   (cd "$module" && go build -o "$binary" ./cmd/sedge)
 fi

@@ -184,6 +184,7 @@
   - 'playwright.config.ts'
   - '.cnb.yml'
   - 'tools/ci/**'
+  - 'tools/e2e/**'
 
 main:
   push:
@@ -331,7 +332,7 @@ main:
             cd apps/core-go
             go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
           timeout: 20m
-        - name: Go vet、竞态测试、HTTP 差分与接管演练
+        - name: Go vet 与竞态测试
           script: npm run verify:go
           timeout: 60m
         - name: 原生媒体处理测试
@@ -360,6 +361,8 @@ main:
           - /root/.cache/ms-playwright:copy-on-write
           # 与 go-core 同理：webkit/firefox 的系统库有几十个包。
           - /var/cache/apt/archives:copy-on-write
+          # 套件要编译并启动真正的 sedge 二进制；模块缓存复用能省一次全量下载。
+          - /root/go:copy-on-write
       env:
         ASTRO_TELEMETRY_DISABLED: '1'
         # CNB 跑在腾讯云，同区域拉包比 registry.npmjs.org 快数倍
@@ -381,6 +384,11 @@ main:
           timeout: 20m
         # 拆成两步是为了让「慢在 apt 还是慢在下载」一眼能看出来：
         # 合成一个 stage 时日志只有命令回显，卡住时无法判断卡在哪一半。
+        # Node 兼容核心删除后，套件启动的是真正的 sedge 二进制，
+        # 所以这个 Node 镜像里要装一套 Go 工具链（校验过 checksum）。
+        - name: 安装 Go 工具链
+          script: bash tools/ci/install-go.sh
+          timeout: 15m
         - name: 安装浏览器的系统依赖
           script: |
             echo 'apt: python3（其余交给 playwright install-deps）'

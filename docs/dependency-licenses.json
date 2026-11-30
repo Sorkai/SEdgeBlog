@@ -134,120 +134,6 @@
       "location": "node_modules/@astrojs/vite-plugin-astro"
     },
     {
-      "name": "@aws-sdk/checksums",
-      "version": "3.1002.7",
-      "license": "Apache-2.0",
-      "location": "node_modules/@aws-sdk/checksums"
-    },
-    {
-      "name": "@aws-sdk/client-s3",
-      "version": "3.1179.0",
-      "license": "Apache-2.0",
-      "location": "node_modules/@aws-sdk/client-s3"
-    },
-    {
-      "name": "@aws-sdk/core",
-      "version": "3.981.2",
-      "license": "Apache-2.0",
-      "location": "node_modules/@aws-sdk/core"
-    },
-    {
-      "name": "bowser",
-      "version": "2.15.1",
-      "license": "MIT",
-      "location": "node_modules/@aws-sdk/core/node_modules/bowser"
-    },
-    {
-      "name": "@aws-sdk/credential-provider-env",
-      "version": "3.972.86",
-      "license": "Apache-2.0",
-      "location": "node_modules/@aws-sdk/credential-provider-env"
-    },
-    {
-      "name": "@aws-sdk/credential-provider-http",
-      "version": "3.972.88",
-      "license": "Apache-2.0",
-      "location": "node_modules/@aws-sdk/credential-provider-http"
-    },
-    {
-      "name": "@aws-sdk/credential-provider-ini",
-      "version": "3.973.32",
-      "license": "Apache-2.0",
-      "location": "node_modules/@aws-sdk/credential-provider-ini"
-    },
-    {
-      "name": "@aws-sdk/credential-provider-login",
-      "version": "3.972.94",
-      "license": "Apache-2.0",
-      "location": "node_modules/@aws-sdk/credential-provider-login"
-    },
-    {
-      "name": "@aws-sdk/credential-provider-node",
-      "version": "3.972.99",
-      "license": "Apache-2.0",
-      "location": "node_modules/@aws-sdk/credential-provider-node"
-    },
-    {
-      "name": "@aws-sdk/credential-provider-process",
-      "version": "3.972.86",
-      "license": "Apache-2.0",
-      "location": "node_modules/@aws-sdk/credential-provider-process"
-    },
-    {
-      "name": "@aws-sdk/credential-provider-sso",
-      "version": "3.973.30",
-      "license": "Apache-2.0",
-      "location": "node_modules/@aws-sdk/credential-provider-sso"
-    },
-    {
-      "name": "@aws-sdk/credential-provider-web-identity",
-      "version": "3.972.92",
-      "license": "Apache-2.0",
-      "location": "node_modules/@aws-sdk/credential-provider-web-identity"
-    },
-    {
-      "name": "@aws-sdk/middleware-sdk-s3",
-      "version": "3.972.92",
-      "license": "Apache-2.0",
-      "location": "node_modules/@aws-sdk/middleware-sdk-s3"
-    },
-    {
-      "name": "@aws-sdk/nested-clients",
-      "version": "3.998.5",
-      "license": "Apache-2.0",
-      "location": "node_modules/@aws-sdk/nested-clients"
-    },
-    {
-      "name": "@aws-sdk/signature-v4-multi-region",
-      "version": "3.996.52",
-      "license": "Apache-2.0",
-      "location": "node_modules/@aws-sdk/signature-v4-multi-region"
-    },
-    {
-      "name": "@aws-sdk/token-providers",
-      "version": "3.1177.0",
-      "license": "Apache-2.0",
-      "location": "node_modules/@aws-sdk/token-providers"
-    },
-    {
-      "name": "@aws-sdk/types",
-      "version": "3.975.1",
-      "license": "Apache-2.0",
-      "location": "node_modules/@aws-sdk/types"
-    },
-    {
-      "name": "@aws-sdk/xml-builder",
-      "version": "3.972.43",
-      "license": "Apache-2.0",
-      "location": "node_modules/@aws-sdk/xml-builder"
-    },
-    {
-      "name": "@aws/lambda-invoke-store",
-      "version": "0.3.0",
-      "license": "Apache-2.0",
-      "location": "node_modules/@aws/lambda-invoke-store"
-    },
-    {
       "name": "@babel/helper-string-parser",
       "version": "7.29.15",
       "license": "MIT",
@@ -270,12 +156,6 @@
       "version": "7.29.15",
       "license": "MIT",
       "location": "node_modules/@babel/types"
-    },
-    {
-      "name": "@borewit/text-codec",
-      "version": "0.2.3",
-      "license": "MIT",
-      "location": "node_modules/@borewit/text-codec"
     },
     {
       "name": "@bruits/satteri-android-arm64",
@@ -764,18 +644,6 @@
       "location": "node_modules/@floating-ui/utils"
     },
     {
-      "name": "@hexagon/base64",
-      "version": "1.1.28",
-      "license": "MIT",
-      "location": "node_modules/@hexagon/base64"
-    },
-    {
-      "name": "@hono/node-server",
-      "version": "2.1.11",
-      "license": "MIT",
-      "location": "node_modules/@hono/node-server"
-    },
-    {
       "name": "@humanfs/core",
       "version": "0.19.2",
       "license": "Apache-2.0",
@@ -1034,12 +902,6 @@
       "location": "node_modules/@keyv/serialize"
     },
     {
-      "name": "@levischuck/tiny-cbor",
-      "version": "0.2.11",
-      "license": "MIT",
-      "location": "node_modules/@levischuck/tiny-cbor"
-    },
-    {
       "name": "@lezer/common",
       "version": "1.5.2",
       "license": "MIT",
@@ -1238,18 +1100,6 @@
       "location": "node_modules/@napi-rs/wasm-runtime"
     },
     {
-      "name": "@noble/hashes",
-      "version": "2.4.0",
-      "license": "MIT",
-      "location": "node_modules/@noble/hashes"
-    },
-    {
-      "name": "@nodable/entities",
-      "version": "3.1.0",
-      "license": "MIT",
-      "location": "node_modules/@nodable/entities"
-    },
-    {
       "name": "@ocavue/utils",
       "version": "1.13.0",
       "license": "MIT",
@@ -1260,42 +1110,6 @@
       "version": "1.1.0",
       "license": "MIT",
       "location": "node_modules/@oslojs/encoding"
-    },
-    {
-      "name": "@otplib/core",
-      "version": "13.6.0",
-      "license": "MIT",
-      "location": "node_modules/@otplib/core"
-    },
-    {
-      "name": "@otplib/hotp",
-      "version": "13.6.0",
-      "license": "MIT",
-      "location": "node_modules/@otplib/hotp"
-    },
-    {
-      "name": "@otplib/plugin-base32-scure",
-      "version": "13.6.0",
-      "license": "MIT",
-      "location": "node_modules/@otplib/plugin-base32-scure"
-    },
-    {
-      "name": "@otplib/plugin-crypto-noble",
-      "version": "13.6.0",
-      "license": "MIT",
-      "location": "node_modules/@otplib/plugin-crypto-noble"
-    },
-    {
-      "name": "@otplib/totp",
-      "version": "13.6.0",
-      "license": "MIT",
-      "location": "node_modules/@otplib/totp"
-    },
-    {
-      "name": "@otplib/uri",
-      "version": "13.6.0",
-      "license": "MIT",
-      "location": "node_modules/@otplib/uri"
     },
     {
       "name": "@oxc-project/types",
@@ -1344,96 +1158,6 @@
       "version": "1.6.0",
       "license": "MIT",
       "location": "node_modules/@pagefind/windows-x64"
-    },
-    {
-      "name": "@peculiar/asn1-android",
-      "version": "2.9.4",
-      "license": "MIT",
-      "location": "node_modules/@peculiar/asn1-android"
-    },
-    {
-      "name": "@peculiar/asn1-asym-key",
-      "version": "2.9.4",
-      "license": "MIT",
-      "location": "node_modules/@peculiar/asn1-asym-key"
-    },
-    {
-      "name": "@peculiar/asn1-cms",
-      "version": "2.9.4",
-      "license": "MIT",
-      "location": "node_modules/@peculiar/asn1-cms"
-    },
-    {
-      "name": "@peculiar/asn1-csr",
-      "version": "2.9.4",
-      "license": "MIT",
-      "location": "node_modules/@peculiar/asn1-csr"
-    },
-    {
-      "name": "@peculiar/asn1-ecc",
-      "version": "2.9.4",
-      "license": "MIT",
-      "location": "node_modules/@peculiar/asn1-ecc"
-    },
-    {
-      "name": "@peculiar/asn1-pfx",
-      "version": "2.9.4",
-      "license": "MIT",
-      "location": "node_modules/@peculiar/asn1-pfx"
-    },
-    {
-      "name": "@peculiar/asn1-pkcs8",
-      "version": "2.9.4",
-      "license": "MIT",
-      "location": "node_modules/@peculiar/asn1-pkcs8"
-    },
-    {
-      "name": "@peculiar/asn1-pkcs9",
-      "version": "2.9.4",
-      "license": "MIT",
-      "location": "node_modules/@peculiar/asn1-pkcs9"
-    },
-    {
-      "name": "@peculiar/asn1-rsa",
-      "version": "2.9.4",
-      "license": "MIT",
-      "location": "node_modules/@peculiar/asn1-rsa"
-    },
-    {
-      "name": "@peculiar/asn1-schema",
-      "version": "2.9.4",
-      "license": "MIT",
-      "location": "node_modules/@peculiar/asn1-schema"
-    },
-    {
-      "name": "@peculiar/asn1-x509",
-      "version": "2.9.4",
-      "license": "MIT",
-      "location": "node_modules/@peculiar/asn1-x509"
-    },
-    {
-      "name": "@peculiar/asn1-x509-attr",
-      "version": "2.9.4",
-      "license": "MIT",
-      "location": "node_modules/@peculiar/asn1-x509-attr"
-    },
-    {
-      "name": "@peculiar/asn1-x509-post-quantum",
-      "version": "2.9.4",
-      "license": "MIT",
-      "location": "node_modules/@peculiar/asn1-x509-post-quantum"
-    },
-    {
-      "name": "@peculiar/utils",
-      "version": "2.0.3",
-      "license": "MIT",
-      "location": "node_modules/@peculiar/utils"
-    },
-    {
-      "name": "@peculiar/x509",
-      "version": "2.1.0",
-      "license": "MIT",
-      "location": "node_modules/@peculiar/x509"
     },
     {
       "name": "@playwright/test",
@@ -1592,12 +1316,6 @@
       "location": "node_modules/@rolldown/pluginutils"
     },
     {
-      "name": "@scure/base",
-      "version": "2.4.0",
-      "license": "MIT",
-      "location": "node_modules/@scure/base"
-    },
-    {
       "name": "@shikijs/core",
       "version": "4.6.0",
       "license": "MIT",
@@ -1652,52 +1370,10 @@
       "location": "node_modules/@simplewebauthn/browser"
     },
     {
-      "name": "@simplewebauthn/server",
-      "version": "14.1.0",
-      "license": "MIT",
-      "location": "node_modules/@simplewebauthn/server"
-    },
-    {
       "name": "@sindresorhus/is",
       "version": "7.2.0",
       "license": "MIT",
       "location": "node_modules/@sindresorhus/is"
-    },
-    {
-      "name": "@smithy/core",
-      "version": "3.41.1",
-      "license": "Apache-2.0",
-      "location": "node_modules/@smithy/core"
-    },
-    {
-      "name": "@smithy/credential-provider-imds",
-      "version": "4.5.2",
-      "license": "Apache-2.0",
-      "location": "node_modules/@smithy/credential-provider-imds"
-    },
-    {
-      "name": "@smithy/fetch-http-handler",
-      "version": "5.8.1",
-      "license": "Apache-2.0",
-      "location": "node_modules/@smithy/fetch-http-handler"
-    },
-    {
-      "name": "@smithy/node-http-handler",
-      "version": "4.14.2",
-      "license": "Apache-2.0",
-      "location": "node_modules/@smithy/node-http-handler"
-    },
-    {
-      "name": "@smithy/signature-v4",
-      "version": "5.7.5",
-      "license": "Apache-2.0",
-      "location": "node_modules/@smithy/signature-v4"
-    },
-    {
-      "name": "@smithy/types",
-      "version": "4.20.0",
-      "license": "Apache-2.0",
-      "location": "node_modules/@smithy/types"
     },
     {
       "name": "@speed-highlight/core",
@@ -1706,34 +1382,10 @@
       "location": "node_modules/@speed-highlight/core"
     },
     {
-      "name": "@tokenizer/inflate",
-      "version": "0.6.1",
-      "license": "MIT",
-      "location": "node_modules/@tokenizer/inflate"
-    },
-    {
-      "name": "@tokenizer/token",
-      "version": "0.3.0",
-      "license": "MIT",
-      "location": "node_modules/@tokenizer/token"
-    },
-    {
       "name": "@tybys/wasm-util",
       "version": "0.10.5",
       "license": "MIT",
       "location": "node_modules/@tybys/wasm-util"
-    },
-    {
-      "name": "@types/ali-oss",
-      "version": "6.23.5",
-      "license": "MIT",
-      "location": "node_modules/@types/ali-oss"
-    },
-    {
-      "name": "@types/better-sqlite3",
-      "version": "9.6.0",
-      "license": "MIT",
-      "location": "node_modules/@types/better-sqlite3"
     },
     {
       "name": "@types/debug",
@@ -1824,12 +1476,6 @@
       "version": "4.0.6",
       "license": "MIT",
       "location": "node_modules/@types/node-fetch/node_modules/form-data"
-    },
-    {
-      "name": "@types/nodemailer",
-      "version": "8.0.2",
-      "license": "MIT",
-      "location": "node_modules/@types/nodemailer"
     },
     {
       "name": "@types/qrcode",
@@ -2234,28 +1880,10 @@
       "location": "node_modules/acorn-jsx"
     },
     {
-      "name": "address",
-      "version": "1.2.2",
-      "license": "MIT",
-      "location": "node_modules/address"
-    },
-    {
-      "name": "agentkeepalive",
-      "version": "3.5.3",
-      "license": "MIT",
-      "location": "node_modules/agentkeepalive"
-    },
-    {
       "name": "ajv",
       "version": "6.15.0",
       "license": "MIT",
       "location": "node_modules/ajv"
-    },
-    {
-      "name": "ali-oss",
-      "version": "6.23.0",
-      "license": "MIT",
-      "location": "node_modules/ali-oss"
     },
     {
       "name": "alien-signals",
@@ -2282,12 +1910,6 @@
       "location": "node_modules/ansi-styles"
     },
     {
-      "name": "any-promise",
-      "version": "1.3.0",
-      "license": "MIT",
-      "location": "node_modules/any-promise"
-    },
-    {
       "name": "anymatch",
       "version": "3.1.3",
       "license": "ISC",
@@ -2298,12 +1920,6 @@
       "version": "2.3.2",
       "license": "MIT",
       "location": "node_modules/anymatch/node_modules/picomatch"
-    },
-    {
-      "name": "anynum",
-      "version": "1.0.1",
-      "license": "MIT",
-      "location": "node_modules/anynum"
     },
     {
       "name": "argparse",
@@ -2322,12 +1938,6 @@
       "version": "0.2.6",
       "license": "MIT",
       "location": "node_modules/asn1"
-    },
-    {
-      "name": "asn1js",
-      "version": "3.0.10",
-      "license": "BSD-3-Clause",
-      "location": "node_modules/asn1js"
     },
     {
       "name": "assert-plus",
@@ -2564,12 +2174,6 @@
       "location": "node_modules/bcrypt-pbkdf"
     },
     {
-      "name": "better-sqlite3",
-      "version": "13.2.0",
-      "license": "MIT",
-      "location": "node_modules/better-sqlite3"
-    },
-    {
       "name": "birpc",
       "version": "2.9.0",
       "license": "MIT",
@@ -2582,12 +2186,6 @@
       "location": "node_modules/boolbase"
     },
     {
-      "name": "bowser",
-      "version": "1.9.4",
-      "license": "MIT",
-      "location": "node_modules/bowser"
-    },
-    {
       "name": "brace-expansion",
       "version": "5.0.12",
       "license": "MIT",
@@ -2598,12 +2196,6 @@
       "version": "0.6.4",
       "license": "MIT",
       "location": "node_modules/buffer-image-size"
-    },
-    {
-      "name": "builtin-status-codes",
-      "version": "3.0.0",
-      "license": "MIT",
-      "location": "node_modules/builtin-status-codes"
     },
     {
       "name": "cacheable",
@@ -2768,12 +2360,6 @@
       "location": "node_modules/confbox"
     },
     {
-      "name": "content-type",
-      "version": "1.0.5",
-      "license": "MIT",
-      "location": "node_modules/content-type"
-    },
-    {
       "name": "cookie",
       "version": "2.0.2",
       "license": "MIT",
@@ -2784,18 +2370,6 @@
       "version": "1.2.3",
       "license": "MIT",
       "location": "node_modules/cookie-es"
-    },
-    {
-      "name": "copy-to",
-      "version": "2.0.1",
-      "license": "MIT",
-      "location": "node_modules/copy-to"
-    },
-    {
-      "name": "core-util-is",
-      "version": "1.0.3",
-      "license": "MIT",
-      "location": "node_modules/core-util-is"
     },
     {
       "name": "cos-fast-xml-parser",
@@ -2882,12 +2456,6 @@
       "location": "node_modules/dashdash"
     },
     {
-      "name": "dateformat",
-      "version": "2.2.0",
-      "license": "MIT",
-      "location": "node_modules/dateformat"
-    },
-    {
       "name": "debug",
       "version": "4.4.3",
       "license": "MIT",
@@ -2912,12 +2480,6 @@
       "location": "node_modules/deep-is"
     },
     {
-      "name": "default-user-agent",
-      "version": "1.0.0",
-      "license": "MIT",
-      "location": "node_modules/default-user-agent"
-    },
-    {
       "name": "defu",
       "version": "6.1.7",
       "license": "MIT",
@@ -2940,12 +2502,6 @@
       "version": "2.0.5",
       "license": "MIT",
       "location": "node_modules/destr"
-    },
-    {
-      "name": "destroy",
-      "version": "1.2.0",
-      "license": "MIT",
-      "location": "node_modules/destroy"
     },
     {
       "name": "detect-libc",
@@ -2976,12 +2532,6 @@
       "version": "9.0.0",
       "license": "BSD-3-Clause",
       "location": "node_modules/diff"
-    },
-    {
-      "name": "digest-header",
-      "version": "1.1.0",
-      "license": "MIT",
-      "location": "node_modules/digest-header"
     },
     {
       "name": "dijkstrajs",
@@ -3050,28 +2600,10 @@
       "location": "node_modules/ecc-jsbn"
     },
     {
-      "name": "ee-first",
-      "version": "1.1.1",
-      "license": "MIT",
-      "location": "node_modules/ee-first"
-    },
-    {
       "name": "emoji-regex",
       "version": "8.0.0",
       "license": "MIT",
       "location": "node_modules/emoji-regex"
-    },
-    {
-      "name": "end-of-stream",
-      "version": "1.4.5",
-      "license": "MIT",
-      "location": "node_modules/end-of-stream"
-    },
-    {
-      "name": "end-or-error",
-      "version": "1.0.1",
-      "license": "MIT",
-      "location": "node_modules/end-or-error"
     },
     {
       "name": "entities",
@@ -3120,12 +2652,6 @@
       "version": "0.28.2",
       "license": "MIT",
       "location": "node_modules/esbuild"
-    },
-    {
-      "name": "escape-html",
-      "version": "1.0.3",
-      "license": "MIT",
-      "location": "node_modules/escape-html"
     },
     {
       "name": "escape-string-regexp",
@@ -3308,24 +2834,6 @@
       "location": "node_modules/fast-wrap-ansi"
     },
     {
-      "name": "fast-xml-builder",
-      "version": "1.3.2",
-      "license": "MIT",
-      "location": "node_modules/fast-xml-builder"
-    },
-    {
-      "name": "fast-xml-parser",
-      "version": "5.12.1",
-      "license": "MIT",
-      "location": "node_modules/fast-xml-parser"
-    },
-    {
-      "name": "strnum",
-      "version": "2.5.1",
-      "license": "MIT",
-      "location": "node_modules/fast-xml-parser/node_modules/strnum"
-    },
-    {
       "name": "fdir",
       "version": "6.5.0",
       "license": "MIT",
@@ -3342,12 +2850,6 @@
       "version": "11.1.5",
       "license": "MIT",
       "location": "node_modules/file-entry-cache"
-    },
-    {
-      "name": "file-type",
-      "version": "22.3.0",
-      "license": "MIT",
-      "location": "node_modules/file-type"
     },
     {
       "name": "find-up",
@@ -3422,12 +2924,6 @@
       "location": "node_modules/formdata-node"
     },
     {
-      "name": "formstream",
-      "version": "1.5.2",
-      "license": "MIT",
-      "location": "node_modules/formstream"
-    },
-    {
       "name": "fsevents",
       "version": "2.3.3",
       "license": "MIT",
@@ -3456,12 +2952,6 @@
       "version": "1.0.1",
       "license": "MIT",
       "location": "node_modules/get-proto"
-    },
-    {
-      "name": "get-ready",
-      "version": "1.0.0",
-      "license": "MIT",
-      "location": "node_modules/get-ready"
     },
     {
       "name": "get-tsconfig",
@@ -3626,12 +3116,6 @@
       "location": "node_modules/hastscript"
     },
     {
-      "name": "hono",
-      "version": "4.13.23",
-      "license": "MIT",
-      "location": "node_modules/hono"
-    },
-    {
       "name": "hookable",
       "version": "5.5.3",
       "license": "MIT",
@@ -3674,18 +3158,6 @@
       "location": "node_modules/humanize-ms"
     },
     {
-      "name": "iconv-lite",
-      "version": "0.6.3",
-      "license": "MIT",
-      "location": "node_modules/iconv-lite"
-    },
-    {
-      "name": "ieee754",
-      "version": "1.2.1",
-      "license": "BSD-3-Clause",
-      "location": "node_modules/ieee754"
-    },
-    {
       "name": "ignore",
       "version": "5.3.2",
       "license": "MIT",
@@ -3698,22 +3170,10 @@
       "location": "node_modules/imurmurhash"
     },
     {
-      "name": "inherits",
-      "version": "2.0.4",
-      "license": "ISC",
-      "location": "node_modules/inherits"
-    },
-    {
       "name": "iron-webcrypto",
       "version": "1.2.1",
       "license": "MIT",
       "location": "node_modules/iron-webcrypto"
-    },
-    {
-      "name": "is-class-hotfix",
-      "version": "0.0.6",
-      "license": "MIT",
-      "location": "node_modules/is-class-hotfix"
     },
     {
       "name": "is-docker",
@@ -3752,28 +3212,10 @@
       "location": "node_modules/is-plain-obj"
     },
     {
-      "name": "is-type-of",
-      "version": "1.4.0",
-      "license": "MIT",
-      "location": "node_modules/is-type-of"
-    },
-    {
       "name": "is-typedarray",
       "version": "1.0.0",
       "license": "MIT",
       "location": "node_modules/is-typedarray"
-    },
-    {
-      "name": "is-unsafe",
-      "version": "2.0.3",
-      "license": "MIT",
-      "location": "node_modules/is-unsafe"
-    },
-    {
-      "name": "isarray",
-      "version": "1.0.0",
-      "license": "MIT",
-      "location": "node_modules/isarray"
     },
     {
       "name": "isexe",
@@ -3786,12 +3228,6 @@
       "version": "0.1.2",
       "license": "MIT",
       "location": "node_modules/isstream"
-    },
-    {
-      "name": "js-base64",
-      "version": "2.6.4",
-      "license": "BSD-3-Clause",
-      "location": "node_modules/js-base64"
     },
     {
       "name": "js-yaml",
@@ -3840,12 +3276,6 @@
       "version": "1.4.2",
       "license": "MIT",
       "location": "node_modules/jsprim"
-    },
-    {
-      "name": "jstoxml",
-      "version": "2.2.9",
-      "license": "MIT",
-      "location": "node_modules/jstoxml"
     },
     {
       "name": "katex",
@@ -3960,12 +3390,6 @@
       "version": "5.0.0",
       "license": "MIT",
       "location": "node_modules/locate-path"
-    },
-    {
-      "name": "lodash",
-      "version": "4.18.1",
-      "license": "MIT",
-      "location": "node_modules/lodash"
     },
     {
       "name": "lodash-es",
@@ -4110,12 +3534,6 @@
       "version": "2.27.1",
       "license": "CC0-1.0",
       "location": "node_modules/mdn-data"
-    },
-    {
-      "name": "merge-descriptors",
-      "version": "1.0.3",
-      "license": "MIT",
-      "location": "node_modules/merge-descriptors"
     },
     {
       "name": "micromark",
@@ -4292,12 +3710,6 @@
       "location": "node_modules/micromark-util-types"
     },
     {
-      "name": "mime",
-      "version": "2.6.0",
-      "license": "MIT",
-      "location": "node_modules/mime"
-    },
-    {
       "name": "mime-db",
       "version": "1.52.0",
       "license": "MIT",
@@ -4328,12 +3740,6 @@
       "location": "node_modules/minimatch"
     },
     {
-      "name": "minimist",
-      "version": "1.2.8",
-      "license": "MIT",
-      "location": "node_modules/minimist"
-    },
-    {
       "name": "minipass",
       "version": "7.1.3",
       "license": "BlueOak-1.0.0",
@@ -4344,12 +3750,6 @@
       "version": "3.1.0",
       "license": "MIT",
       "location": "node_modules/minizlib"
-    },
-    {
-      "name": "mkdirp",
-      "version": "0.5.6",
-      "license": "MIT",
-      "location": "node_modules/mkdirp"
     },
     {
       "name": "mlly",
@@ -4394,12 +3794,6 @@
       "location": "node_modules/muggle-string"
     },
     {
-      "name": "mz",
-      "version": "2.7.0",
-      "license": "MIT",
-      "location": "node_modules/mz"
-    },
-    {
       "name": "nanoid",
       "version": "3.3.20",
       "license": "MIT",
@@ -4430,12 +3824,6 @@
       "location": "node_modules/nlcst-to-string"
     },
     {
-      "name": "node-addon-api",
-      "version": "8.9.2",
-      "license": "MIT",
-      "location": "node_modules/node-addon-api"
-    },
-    {
       "name": "node-domexception",
       "version": "1.0.0",
       "license": "MIT",
@@ -4454,22 +3842,10 @@
       "location": "node_modules/node-fetch-native"
     },
     {
-      "name": "node-hex",
-      "version": "1.0.1",
-      "license": "MIT",
-      "location": "node_modules/node-hex"
-    },
-    {
       "name": "node-mock-http",
       "version": "1.0.5",
       "license": "MIT",
       "location": "node_modules/node-mock-http"
-    },
-    {
-      "name": "nodemailer",
-      "version": "10.6.1",
-      "license": "MIT-0",
-      "location": "node_modules/nodemailer"
     },
     {
       "name": "normalize-path",
@@ -4496,12 +3872,6 @@
       "location": "node_modules/oauth-sign"
     },
     {
-      "name": "object-assign",
-      "version": "4.1.1",
-      "license": "MIT",
-      "location": "node_modules/object-assign"
-    },
-    {
       "name": "object-inspect",
       "version": "1.13.4",
       "license": "MIT",
@@ -4518,12 +3888,6 @@
       "version": "1.5.1",
       "license": "MIT",
       "location": "node_modules/ofetch"
-    },
-    {
-      "name": "once",
-      "version": "1.4.0",
-      "license": "ISC",
-      "location": "node_modules/once"
     },
     {
       "name": "oniguruma-parser",
@@ -4548,24 +3912,6 @@
       "version": "2.1.1",
       "license": "MIT",
       "location": "node_modules/orderedmap"
-    },
-    {
-      "name": "os-name",
-      "version": "1.0.3",
-      "license": "MIT",
-      "location": "node_modules/os-name"
-    },
-    {
-      "name": "osx-release",
-      "version": "1.1.0",
-      "license": "MIT",
-      "location": "node_modules/osx-release"
-    },
-    {
-      "name": "otplib",
-      "version": "13.6.0",
-      "license": "MIT",
-      "location": "node_modules/otplib"
     },
     {
       "name": "p-limit",
@@ -4646,12 +3992,6 @@
       "location": "node_modules/path-exists"
     },
     {
-      "name": "path-expression-matcher",
-      "version": "1.6.2",
-      "license": "MIT",
-      "location": "node_modules/path-expression-matcher"
-    },
-    {
       "name": "path-key",
       "version": "3.1.1",
       "license": "MIT",
@@ -4704,12 +4044,6 @@
       "version": "2.4.0",
       "license": "MIT",
       "location": "node_modules/pkg-types"
-    },
-    {
-      "name": "platform",
-      "version": "1.3.6",
-      "license": "MIT",
-      "location": "node_modules/platform"
     },
     {
       "name": "playwright",
@@ -4770,12 +4104,6 @@
       "version": "0.1.0",
       "license": "MIT",
       "location": "node_modules/process-ancestry"
-    },
-    {
-      "name": "process-nextick-args",
-      "version": "2.0.1",
-      "license": "MIT",
-      "location": "node_modules/process-nextick-args"
     },
     {
       "name": "property-information",
@@ -4880,28 +4208,10 @@
       "location": "node_modules/psl"
     },
     {
-      "name": "pump",
-      "version": "3.0.4",
-      "license": "MIT",
-      "location": "node_modules/pump"
-    },
-    {
       "name": "punycode",
       "version": "2.3.1",
       "license": "MIT",
       "location": "node_modules/punycode"
-    },
-    {
-      "name": "pvtsutils",
-      "version": "1.3.6",
-      "license": "MIT",
-      "location": "node_modules/pvtsutils"
-    },
-    {
-      "name": "pvutils",
-      "version": "1.2.0",
-      "license": "MIT",
-      "location": "node_modules/pvutils"
     },
     {
       "name": "qified",
@@ -4946,22 +4256,10 @@
       "location": "node_modules/radix3"
     },
     {
-      "name": "readable-stream",
-      "version": "2.3.8",
-      "license": "MIT",
-      "location": "node_modules/readable-stream"
-    },
-    {
       "name": "readdirp",
       "version": "5.1.1",
       "license": "MIT",
       "location": "node_modules/readdirp"
-    },
-    {
-      "name": "reflect-metadata",
-      "version": "0.2.2",
-      "license": "Apache-2.0",
-      "location": "node_modules/reflect-metadata"
     },
     {
       "name": "regex",
@@ -5138,22 +4436,10 @@
       "location": "node_modules/scule"
     },
     {
-      "name": "sdk-base",
-      "version": "2.0.1",
-      "license": "MIT",
-      "location": "node_modules/sdk-base"
-    },
-    {
       "name": "section-matter",
       "version": "1.0.0",
       "license": "MIT",
       "location": "node_modules/section-matter"
-    },
-    {
-      "name": "semver",
-      "version": "5.7.2",
-      "license": "ISC",
-      "location": "node_modules/semver"
     },
     {
       "name": "set-blocking",
@@ -5252,40 +4538,16 @@
       "location": "node_modules/sshpk"
     },
     {
-      "name": "statuses",
-      "version": "1.5.0",
-      "license": "MIT",
-      "location": "node_modules/statuses"
-    },
-    {
       "name": "std-env",
       "version": "4.3.0",
       "license": "MIT",
       "location": "node_modules/std-env"
     },
     {
-      "name": "stream-http",
-      "version": "2.8.2",
-      "license": "MIT",
-      "location": "node_modules/stream-http"
-    },
-    {
-      "name": "stream-wormhole",
-      "version": "1.1.0",
-      "license": "MIT",
-      "location": "node_modules/stream-wormhole"
-    },
-    {
       "name": "string-width",
       "version": "4.2.3",
       "license": "MIT",
       "location": "node_modules/string-width"
-    },
-    {
-      "name": "string_decoder",
-      "version": "1.1.1",
-      "license": "MIT",
-      "location": "node_modules/string_decoder"
     },
     {
       "name": "stringify-entities",
@@ -5310,12 +4572,6 @@
       "version": "1.1.2",
       "license": "MIT",
       "location": "node_modules/strnum"
-    },
-    {
-      "name": "strtok3",
-      "version": "10.8.0",
-      "license": "MIT",
-      "location": "node_modules/strtok3"
     },
     {
       "name": "style-mod",
@@ -5354,24 +4610,6 @@
       "location": "node_modules/tar"
     },
     {
-      "name": "thenify",
-      "version": "3.3.1",
-      "license": "MIT",
-      "location": "node_modules/thenify"
-    },
-    {
-      "name": "thenify-all",
-      "version": "1.6.0",
-      "license": "MIT",
-      "location": "node_modules/thenify-all"
-    },
-    {
-      "name": "through",
-      "version": "2.3.8",
-      "license": "MIT",
-      "location": "node_modules/through"
-    },
-    {
       "name": "tiny-inflate",
       "version": "1.0.3",
       "license": "MIT",
@@ -5400,18 +4638,6 @@
       "version": "0.5.2",
       "license": "MIT",
       "location": "node_modules/tinyps"
-    },
-    {
-      "name": "to-arraybuffer",
-      "version": "1.0.1",
-      "license": "MIT",
-      "location": "node_modules/to-arraybuffer"
-    },
-    {
-      "name": "token-types",
-      "version": "6.2.0",
-      "license": "MIT",
-      "location": "node_modules/token-types"
     },
     {
       "name": "tough-cookie",
@@ -5456,18 +4682,6 @@
       "location": "node_modules/tsx"
     },
     {
-      "name": "tsyringe",
-      "version": "4.10.0",
-      "license": "MIT",
-      "location": "node_modules/tsyringe"
-    },
-    {
-      "name": "tslib",
-      "version": "1.14.1",
-      "license": "0BSD",
-      "location": "node_modules/tsyringe/node_modules/tslib"
-    },
-    {
       "name": "tunnel-agent",
       "version": "0.6.0",
       "license": "Apache-2.0",
@@ -5504,12 +4718,6 @@
       "location": "node_modules/ufo"
     },
     {
-      "name": "uint8array-extras",
-      "version": "1.6.0",
-      "license": "MIT",
-      "location": "node_modules/uint8array-extras"
-    },
-    {
       "name": "ultrahtml",
       "version": "1.7.0",
       "license": "MIT",
@@ -5538,12 +4746,6 @@
       "version": "2.0.0-rc.24",
       "license": "MIT",
       "location": "node_modules/unenv"
-    },
-    {
-      "name": "unescape",
-      "version": "1.0.1",
-      "license": "MIT",
-      "location": "node_modules/unescape"
     },
     {
       "name": "unified",
@@ -5630,22 +4832,10 @@
       "location": "node_modules/url-parse"
     },
     {
-      "name": "urllib",
-      "version": "2.44.1",
-      "license": "MIT",
-      "location": "node_modules/urllib"
-    },
-    {
       "name": "util-deprecate",
       "version": "1.0.2",
       "license": "MIT",
       "location": "node_modules/util-deprecate"
-    },
-    {
-      "name": "utility",
-      "version": "1.18.0",
-      "license": "MIT",
-      "location": "node_modules/utility"
     },
     {
       "name": "verkit",
@@ -5912,12 +5102,6 @@
       "location": "node_modules/which-module"
     },
     {
-      "name": "win-release",
-      "version": "1.1.1",
-      "license": "MIT",
-      "location": "node_modules/win-release"
-    },
-    {
       "name": "word-wrap",
       "version": "1.2.5",
       "license": "MIT",
@@ -5948,12 +5132,6 @@
       "location": "node_modules/wrap-ansi"
     },
     {
-      "name": "wrappy",
-      "version": "1.0.2",
-      "license": "ISC",
-      "location": "node_modules/wrappy"
-    },
-    {
       "name": "ws",
       "version": "8.21.0",
       "license": "MIT",
@@ -5964,30 +5142,6 @@
       "version": "5.0.0",
       "license": "Apache-2.0",
       "location": "node_modules/xml-name-validator"
-    },
-    {
-      "name": "xml-naming",
-      "version": "0.3.0",
-      "license": "MIT",
-      "location": "node_modules/xml-naming"
-    },
-    {
-      "name": "xml2js",
-      "version": "0.6.2",
-      "license": "MIT",
-      "location": "node_modules/xml2js"
-    },
-    {
-      "name": "xmlbuilder",
-      "version": "11.0.1",
-      "license": "MIT",
-      "location": "node_modules/xmlbuilder"
-    },
-    {
-      "name": "xtend",
-      "version": "4.0.2",
-      "license": "MIT",
-      "location": "node_modules/xtend"
     },
     {
       "name": "xxhash-wasm",
