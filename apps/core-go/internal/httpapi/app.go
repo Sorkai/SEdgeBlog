@@ -310,14 +310,12 @@ func (a *App) invalidateAllowedOrigins() {
 
 func (a *App) Handler() http.Handler {
 	return a.recoverPanics(a.requestBounds(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.URL.Path, "/api/internal/updates/") {
-			if !a.DB.Maintenance.Enter() {
-				w.Header().Set("Retry-After", "60")
-				writeError(w, apierr.New(503, "UPDATE_MAINTENANCE", "站点正在维护，请稍后重试"))
-				return
-			}
-			defer a.DB.Maintenance.Leave()
+		if !a.DB.Maintenance.Enter() {
+			w.Header().Set("Retry-After", "60")
+			writeError(w, apierr.New(503, "UPDATE_MAINTENANCE", "站点正在维护，请稍后重试"))
+			return
 		}
+		defer a.DB.Maintenance.Leave()
 		if a.serveThemePreview(w, r) {
 			return
 		}

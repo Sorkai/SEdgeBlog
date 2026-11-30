@@ -36,7 +36,7 @@ sudo python3 tools/install/install.py install /opt/sedgeblog \
 | `compose/.env` | 镜像引用、端口、内存与 CPU 回填值 |
 | `installation.json` | 安装标记，供 `status` 核对 |
 
-目录 `config/`、`data/`、`credentials/`、`updater-socket/`、`compose/` 会建成 `1000:1000`，因为容器以非 root 运行。
+目录 `config/`、`data/`、`credentials/`、`updater-socket/`、`updater-state/`、`compose/` 会建成 `1000:1000`，因为容器以非 root 运行。
 
 常用参数：
 
@@ -57,7 +57,7 @@ sudo python3 tools/install/install.py install /opt/sedgeblog \
 cd /opt/sedgeblog/compose
 
 sudo install -m 600 -o 1000 -g 1000 /dev/stdin /opt/sedgeblog/config/initial-password <<< '至少十四个字符的初始密码'
-sudo docker compose run --rm --no-deps core setup \
+sudo docker compose run --rm -T --no-deps core setup \
   --db=/data/blog.sqlite --username admin --password-file=/run/config/initial-password
 sudo rm /opt/sedgeblog/config/initial-password
 ```
@@ -143,7 +143,7 @@ sudo docker run --rm --network=none \
 ```sh
 cd /opt/sedgeblog/compose
 sudo docker compose stop core
-sudo docker compose run --rm --no-deps core restore \
+sudo docker compose run --rm -T --no-deps core restore \
   --source=/data/backups/<备份文件> --destination=/data/restore-check
 ```
 

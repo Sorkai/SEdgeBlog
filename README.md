@@ -72,7 +72,7 @@ AI 摘要先生成草稿，邮件订阅需读者确认后才发送新文章通�
 
 - [接口与数据约定](docs/api-contract.md)
 - [部署与故障处理](docs/deployment.md)
-- [Node 兼容容器与备份恢复](docs/operations.md)
+- [日常运维与备份恢复](docs/operations.md)
 - [自动备份与日常维护配置](docs/operations-configuration.md)
 - [开源组件](docs/open-source-reuse.md)
 - [输入与迁移记录](docs/input-validation.md)

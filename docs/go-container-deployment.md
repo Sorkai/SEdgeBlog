@@ -7,13 +7,14 @@
 容器以 `1000:1000` 运行，且根文件系统只读。绑定挂载的源目录必须先建好：
 
 ```bash
-sudo install -d -m 700 -o 1000 -g 1000 /opt/sedgeblog/{config,data,credentials,updater-socket}
+sudo install -d -m 700 -o 1000 -g 1000 /opt/sedgeblog/{config,data,credentials,updater-socket,updater-state}
 ```
 
 - `config/`：`resources.yaml`、`targets.json`、`security-keyring.json`（只读挂进核心）；
 - `data/`：SQLite、素材、备份、`tmp/` 临时工作目录；
 - `credentials/`：对象存储与搜索推送凭据；
-- `updater-socket/`：核心与边车之间的 Unix socket 和共享凭据。
+- `updater-socket/`：核心与边车之间的 Unix socket 和临时备份 token；
+- `updater-state/`：更新边车状态与崩溃恢复历史（仅挂载给边车）。
 
 ## 2. 生成配置
 
@@ -35,7 +36,7 @@ schemaVersion: 1
 profile: standard
 core: { memory: 1024MiB, cpu: 2, goMemoryTarget: 256MiB, maxRequests: 128, requestTimeout: 120s, readHeaderTimeout: 10s }
 database: { readConnections: 4, cachePerConnection: 4MiB, busyTimeout: 5s }
-updater: { memory: 64MiB, cpu: 0.25 }
+updater: { memory: 192MiB, cpu: 0.25 }
 ```
 
 档位与宿主的对应关系、以及“只警告不拒绝”的边界见[资源配置](go-resource-configuration.md)。
@@ -43,7 +44,7 @@ updater: { memory: 64MiB, cpu: 0.25 }
 还需要两份私有文件：
 
 ```bash
-# 发布目标先留空；在后台「发布」页添加后写回
+# 发布目标列表先留空（容器内以只读挂载，在宿主维护更新）
 echo '[]' | sudo tee /opt/sedgeblog/config/targets.json
 sudo chown 1000:1000 /opt/sedgeblog/config/targets.json
 sudo chmod 600 /opt/sedgeblog/config/targets.json
@@ -61,7 +62,7 @@ sudo chmod 600 /opt/sedgeblog/config/security-keyring.json
 
 ```bash
 sudo install -m 600 -o 1000 -g 1000 /dev/stdin /opt/sedgeblog/config/initial-password <<< '至少十四个字符的初始密码'
-docker compose -p sedgeblog-go run --rm --no-deps core setup \
+docker compose -p sedgeblog-go run --rm -T --no-deps core setup \
   --db=/data/blog.sqlite --username admin --password-file=/run/config/initial-password
 sudo rm /opt/sedgeblog/config/initial-password
 ```

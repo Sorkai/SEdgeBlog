@@ -225,16 +225,16 @@ func (s *Service) Diagnose(ctx context.Context, p *security.Principal, runbookID
 		collect("executor_queue", "SELECT id,kind,state,created_at,updated_at FROM go_executor_tasks WHERE (?='' OR id=?) ORDER BY created_at DESC LIMIT 30", id, id)
 		collect("build_jobs", "SELECT id,state,attempts,lease_until,next_attempt FROM jobs WHERE (?='' OR id=? OR release_id=?) ORDER BY next_attempt LIMIT 30", id, id, id)
 		r.UnavailableChecks = append(r.UnavailableChecks, "host_cpu_memory_disk", "pinned_image_availability")
-		r.NextChecks = []string{"通过维护入口核对执行器连接、准入资源与绑定镜像"}
+		r.NextChecks = []string{"核对构建队列状态、宿主资源配额（resources.yaml）与绑定工作目录"}
 	case "admin-unavailable":
 		collect("database_probe", "SELECT count(*) count FROM go_schema_migrations")
-		r.UnavailableChecks = append(r.UnavailableChecks, "admin_origin", "supervisor_process", "core_process", "managed_config_log", "admin_artifact")
-		r.NextChecks = []string{"使用对应实例的维护入口检查父子进程和后台产物；此数据库检查不证明后台可用"}
+		r.UnavailableChecks = append(r.UnavailableChecks, "admin_origin", "core_process", "managed_config_log", "admin_artifact")
+		r.NextChecks = []string{"检查核心进程、/health 探针与后台静态产物（apps/admin/dist）；此数据库检查不证明后台可用"}
 	case "configuration-pending":
 		collect("ops_revision", "SELECT revision FROM ops_settings WHERE id=1")
 		collect("executor_revisions", "SELECT id,state,updated_at FROM go_executor_tasks ORDER BY created_at DESC LIMIT 10")
 		r.UnavailableChecks = append(r.UnavailableChecks, "managed_config_revision", "change_journal", "host_resource_revision")
-		r.NextChecks = []string{"在维护入口核对 pending-host 变更日志和宿主资源修订，再准备对应实例的应用计划"}
+		r.NextChecks = []string{"核对宿主 resources.yaml、targets.json 与 Compose .env 修订；容器架构下按配置重建核心容器即可生效"}
 	case "backup-failed":
 		collect("backup_jobs", "SELECT id,state,size,remote_required,remote_verified,attempts,created_at,finished_at FROM ops_backups WHERE (?='' OR id=?) ORDER BY created_at DESC LIMIT 20", id, id)
 		r.UnavailableChecks = append(r.UnavailableChecks, "backup_consistency", "free_space", "private_remote_lookup")
@@ -320,7 +320,7 @@ func appendUnique(values []string, v string) []string {
 var states = map[string]bool{}
 
 func init() {
-	for _, v := range strings.Fields("pending receiving processing scanning uploading ready complete completed succeeded failed blocked rejected unknown queued running waiting retrying published deployed active inactive expired cancelled canceled revoked clean infected skipped disabled enabled exhausted warning critical resolved acknowledged open primary original poster thumbnail") {
+	for _, v := range strings.Fields("pending receiving processing uploading ready complete completed succeeded failed blocked rejected unknown queued running waiting retrying published deployed active inactive expired cancelled canceled revoked skipped disabled enabled exhausted warning critical resolved acknowledged open primary original poster thumbnail") {
 		states[v] = true
 	}
 }
@@ -331,7 +331,7 @@ func project(row database.Row) map[string]any {
 	out := map[string]any{}
 	for k, v := range row {
 		switch k {
-		case "state", "status", "scan_state", "severity", "kind", "role":
+		case "state", "status", "severity", "kind", "role":
 			text := row.String(k)
 			if states[text] {
 				out[k] = text
