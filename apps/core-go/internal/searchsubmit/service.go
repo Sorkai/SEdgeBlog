@@ -314,7 +314,7 @@ func (s *Service) send(ctx context.Context, row database.Row) {
 		return
 	}
 	dir := CredentialDir(s.DataDir)
-	creds, err := LoadCredentials(dir)
+	creds, err := LoadChannelCredentials(dir, engine)
 	if err != nil {
 		slog.Error("searchsubmit: failed to load credentials", "id", id, "engine", engine, "error", err)
 		fail(permanent(0, "读取搜索推送凭据失败，请检查文件格式与权限"))
@@ -333,6 +333,7 @@ func (s *Service) send(ctx context.Context, row database.Row) {
 		fail(permanent(0, "推送客户端配置无效，请检查代理设置"))
 		return
 	}
+	defer client.CloseIdleConnections()
 	endpoint, hosts := s.endpoint(engine)
 	result, failure := Send(ctx, client, SendConfig{
 		Engine:       engine,
@@ -458,14 +459,5 @@ func validEngine(engine Engine) bool {
 // CredentialStatus reports which credential files are present, without reading
 // their contents into the response.
 func (s *Service) CredentialStatus() map[string]bool {
-	dir := CredentialDir(s.DataDir)
-	creds, err := LoadCredentials(dir)
-	if err != nil {
-		return map[string]bool{"baidu": false, "indexnow": false, "google": false}
-	}
-	return map[string]bool{
-		"baidu":    creds.BaiduToken != "",
-		"indexnow": creds.IndexNow != "",
-		"google":   creds.Google != nil,
-	}
+	return LoadCredentialPresence(CredentialDir(s.DataDir))
 }

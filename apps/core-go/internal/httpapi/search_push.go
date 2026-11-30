@@ -1,9 +1,11 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 
@@ -77,12 +79,29 @@ func (a *App) registerSearchPush(dataDir string) {
 		return response{Data: items}, nil
 	})
 	a.route("POST /api/admin/releases/{id}/search-push/retry", true, func(r *http.Request) (response, error) {
+		p := security.FromContext(r.Context())
+		if _, e := a.Security.Authorize(r.Context(), p, "content.publish", security.Resource{}); e != nil {
+			return response{}, e
+		}
+		rawBytes, e := io.ReadAll(io.LimitReader(r.Body, (1<<20)+1))
+		if e != nil {
+			return response{}, apierr.New(400, "INVALID_REQUEST", "请求格式无效")
+		}
+		if len(rawBytes) > 1<<20 {
+			return response{}, apierr.New(413, "TOO_LARGE", "请求内容过大")
+		}
 		engine := ""
-		if raw, e := body(r); e == nil {
-			if values, ok := raw.(map[string]any); ok {
-				if value, ok := values["engine"].(string); ok {
-					engine = strings.TrimSpace(value)
+		if trimmed := bytes.TrimSpace(rawBytes); len(trimmed) > 0 {
+			var values map[string]any
+			if json.Unmarshal(trimmed, &values) != nil || values == nil {
+				return response{}, apierr.New(400, "INVALID_REQUEST", "请求格式无效")
+			}
+			if rawEngine, exists := values["engine"]; exists {
+				str, ok := rawEngine.(string)
+				if !ok {
+					return response{}, apierr.New(400, "INVALID_REQUEST", "推送通道参数无效")
 				}
+				engine = strings.TrimSpace(str)
 			}
 		}
 		if e := a.SearchPush.Retry(r.Context(), r.PathValue("id"), engine); e != nil {

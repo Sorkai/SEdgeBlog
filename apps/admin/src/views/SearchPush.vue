@@ -49,6 +49,15 @@ const settings = ref<Settings | null>(null),
 const dirty = computed(
   () => !!settings.value && JSON.stringify(settings.value) !== baseline.value,
 );
+function normalizeEngines(
+  raw?: Partial<Record<Engine, boolean>>,
+): Record<Engine, boolean> {
+  return {
+    baidu: Boolean(raw?.baidu),
+    indexnow: Boolean(raw?.indexnow),
+    google: Boolean(raw?.google),
+  };
+}
 async function load() {
   loading.value = true;
   error.value = null;
@@ -56,7 +65,7 @@ async function load() {
     const data = await api<Payload>('/admin/search-push');
     settings.value = {
       ...data.settings,
-      engines: { ...(data.settings.engines || {}) },
+      engines: normalizeEngines(data.settings.engines),
     };
     revision.value = data.revision;
     credentials.value = data.credentials;
@@ -92,7 +101,7 @@ async function save() {
     });
     settings.value = {
       ...data.settings,
-      engines: { ...data.settings.engines },
+      engines: normalizeEngines(data.settings.engines),
     };
     revision.value = data.revision;
     credentials.value = data.credentials;

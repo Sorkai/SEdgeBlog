@@ -74,6 +74,11 @@ async function retry(engine: string) {
     <summary>搜索推送</summary>
     <ErrorMessage :error="error" />
     <p v-if="message" class="notice" role="status">{{ message }}</p>
+    <p>
+      <button type="button" :disabled="loading" @click="load">
+        {{ loading ? '正在读取…' : '刷新状态' }}
+      </button>
+    </p>
     <p v-if="loading" class="muted" role="status">正在读取推送结果…</p>
     <p v-else-if="items && !items.length" class="muted">
       这次发布没有推送记录：可能推送已关闭，或本次没有新增与变更的地址。

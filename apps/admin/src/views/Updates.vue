@@ -14,22 +14,43 @@ const busy = ref(false);
 const message = ref('');
 const polling = ref<ReturnType<typeof setInterval>>();
 let pollingInFlight = false;
+let disposed = false;
+let pollFailures = 0;
+const MAX_POLL_FAILURES = 20;
 const owner = computed(() => session.value?.role === 'owner');
 const run = computed(() => state.value?.run ?? null);
 const running = computed(
   () =>
     !!run.value &&
-    !['succeeded', 'rolled_back', 'failed'].includes(run.value.state),
+    !['idle', 'succeeded', 'rolled_back', 'failed'].includes(run.value.state),
 );
 
 async function load(silentDuringRestart = false) {
   try {
     state.value = await api<UpdateStatus>('/admin/updates/status');
     error.value = null;
+    pollFailures = 0;
+    if (silentDuringRestart && !running.value) {
+      message.value = '';
+    }
   } catch (e) {
-    if (silentDuringRestart && running.value) {
-      message.value = '核心容器正在重启，正在等待恢复连接…';
+    const status =
+      typeof e === 'object' && e !== null && 'status' in e
+        ? Number((e as { status: unknown }).status)
+        : 0;
+    if (status === 401 || status === 403) {
+      clearInterval(polling.value);
+      error.value = e;
       return;
+    }
+    if (silentDuringRestart && running.value) {
+      pollFailures += 1;
+      if (pollFailures <= MAX_POLL_FAILURES) {
+        message.value = '核心容器正在重启，正在等待恢复连接…';
+        return;
+      }
+      clearInterval(polling.value);
+      message.value = '';
     }
     error.value = e;
   }
@@ -56,9 +77,9 @@ async function apply() {
   const target = state.value?.latest;
   if (!target) return;
   if (
-    !confirmAction(
+    !(await confirmAction(
       `将把站点更新到 ${target}。更新会先生成数据库备份、拉取新镜像并重启核心容器；健康检查失败会自动回滚。`,
-    )
+    ))
   )
     return;
   busy.value = true;
@@ -78,8 +99,10 @@ async function apply() {
 
 function watchRun() {
   clearInterval(polling.value);
+  if (disposed) return;
+  pollFailures = 0;
   polling.value = setInterval(async () => {
-    if (pollingInFlight) return;
+    if (disposed || pollingInFlight || document.hidden) return;
     pollingInFlight = true;
     try {
       await load(true);
@@ -103,9 +126,12 @@ const runLabel: Record<string, string> = {
 
 onMounted(async () => {
   await load();
-  if (running.value) watchRun();
+  if (!disposed && running.value) watchRun();
 });
-onBeforeUnmount(() => clearInterval(polling.value));
+onBeforeUnmount(() => {
+  disposed = true;
+  clearInterval(polling.value);
+});
 </script>
 
 <template>
@@ -118,6 +144,7 @@ onBeforeUnmount(() => clearInterval(polling.value));
       </p>
     </header>
     <ErrorMessage :error="error" />
+    <p v-if="!owner" class="notice">只有站点所有者可以检查或安装更新。</p>
     <p v-if="message" role="status" class="notice">{{ message }}</p>
     <p v-if="state && !state.managed" role="status" class="notice">
       更新边车未启动，博客可以正常使用。需要在线更新时，在服务器执行
@@ -157,7 +184,6 @@ onBeforeUnmount(() => clearInterval(polling.value));
           更新到 {{ state.latest || '最新版本' }}
         </button>
       </div>
-      <p v-if="!owner" class="notice">只有站点所有者可以检查或安装更新。</p>
     </section>
 
     <section v-if="run" class="card">

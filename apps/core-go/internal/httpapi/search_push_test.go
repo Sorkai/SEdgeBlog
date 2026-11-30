@@ -164,3 +164,75 @@ func TestSearchSubmitCredentialDirResolution(t *testing.T) {
 		t.Fatalf("default host fallback failed: %q", got)
 	}
 }
+
+func TestSearchPushRetryValidationAndAuthorization(t *testing.T) {
+	dir := t.TempDir()
+	db, err := database.Open(filepath.Join(dir, "blog.sqlite"), database.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	hash, err := cryptox.HashPassword("SearchPushRetryPass123!")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(context.Background(), "INSERT INTO admins VALUES('owner',?)", hash); err != nil {
+		t.Fatal(err)
+	}
+	app, err := New(db, Options{
+		DataDir:        dir,
+		AllowedOrigins: []string{"http://localhost"},
+		Security:       security.Options{Origins: []string{"http://localhost"}, RPID: "localhost"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	loginReq := httptest.NewRequest(http.MethodPost, "/api/auth/login", bytes.NewBufferString(`{"username":"owner","password":"SearchPushRetryPass123!"}`))
+	loginReq.Header.Set("Content-Type", "application/json")
+	loginReq.Header.Set("Origin", "http://localhost")
+	loginW := httptest.NewRecorder()
+	app.Handler().ServeHTTP(loginW, loginReq)
+	if loginW.Code != 200 {
+		t.Fatalf("login failed: %d %s", loginW.Code, loginW.Body.String())
+	}
+	cookies := loginW.Result().Cookies()
+	var loginPayload struct {
+		Data struct {
+			CSRFToken string `json:"csrfToken"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(loginW.Body.Bytes(), &loginPayload); err != nil {
+		t.Fatal(err)
+	}
+
+	// Malformed JSON body must be rejected with 400 rather than silently retried as "all engines".
+	badReq := httptest.NewRequest(http.MethodPost, "/api/admin/releases/nonexistent/search-push/retry", bytes.NewBufferString(`{not-json`))
+	badReq.Header.Set("Content-Type", "application/json")
+	badReq.Header.Set("Origin", "http://localhost")
+	badReq.Header.Set("X-CSRF-Token", loginPayload.Data.CSRFToken)
+	for _, c := range cookies {
+		badReq.AddCookie(c)
+	}
+	badW := httptest.NewRecorder()
+	app.Handler().ServeHTTP(badW, badReq)
+	if badW.Code != 400 {
+		t.Fatalf("malformed retry body must return 400, got %d %s", badW.Code, badW.Body.String())
+	}
+
+	// Downgrading the session role to author must block search-push retry with 403.
+	if _, err := db.Exec(context.Background(), "UPDATE account_profiles SET role='author'"); err != nil {
+		t.Fatal(err)
+	}
+	forbReq := httptest.NewRequest(http.MethodPost, "/api/admin/releases/nonexistent/search-push/retry", bytes.NewBufferString(`{"engines":["baidu"]}`))
+	forbReq.Header.Set("Content-Type", "application/json")
+	forbReq.Header.Set("Origin", "http://localhost")
+	forbReq.Header.Set("X-CSRF-Token", loginPayload.Data.CSRFToken)
+	for _, c := range cookies {
+		forbReq.AddCookie(c)
+	}
+	forbW := httptest.NewRecorder()
+	app.Handler().ServeHTTP(forbW, forbReq)
+	if forbW.Code != 403 {
+		t.Fatalf("author role must be forbidden from retrying search push, got %d %s", forbW.Code, forbW.Body.String())
+	}
+}

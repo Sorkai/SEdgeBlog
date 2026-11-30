@@ -3,6 +3,7 @@ package searchsubmit
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -343,5 +344,70 @@ func TestLoadCredentialsRejectsForeignTokenURI(t *testing.T) {
 	}
 	if _, err := LoadCredentials(dir); err == nil {
 		t.Fatal("foreign token_uri must be rejected")
+	}
+}
+
+func TestLoadChannelCredentialsIsolatesCorruptGoogleConfig(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "credentials", "search")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "baidu.token"), []byte("baidu-tok\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "indexnow.key"), []byte("indexnow-key\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "google-service-account.json"), []byte(`{corrupt`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadCredentials(dir); err == nil {
+		t.Fatal("LoadCredentials should still report invalid google credential")
+	}
+	if creds, err := LoadChannelCredentials(dir, EngineBaidu); err != nil || creds.BaiduToken != "baidu-tok" {
+		t.Fatalf("baidu channel load failed: creds=%+v err=%v", creds, err)
+	}
+	if creds, err := LoadChannelCredentials(dir, EngineIndexNow); err != nil || creds.IndexNow != "indexnow-key" {
+		t.Fatalf("indexnow channel load failed: creds=%+v err=%v", creds, err)
+	}
+	if _, err := LoadChannelCredentials(dir, EngineGoogle); err == nil {
+		t.Fatal("google channel load should fail for corrupt json")
+	}
+	presence := LoadCredentialPresence(dir)
+	if !presence["baidu"] || !presence["indexnow"] || presence["google"] {
+		t.Fatalf("unexpected credential presence: %+v", presence)
+	}
+}
+
+func TestLoadCredentialsRejectsTightenedTokenURIAndSymlinks(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "credentials", "search")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, uri := range []string{
+		"https://user@oauth2.googleapis.com/token",
+		"https://oauth2.googleapis.com/token?x=1",
+		"https://oauth2.googleapis.com/token#frag",
+		"https://oauth2.googleapis.com/other",
+	} {
+		payload := fmt.Sprintf(`{"client_email":"a@b.c","private_key":"x","token_uri":%q}`, uri)
+		if err := os.WriteFile(filepath.Join(dir, "google-service-account.json"), []byte(payload), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadChannelCredentials(dir, EngineGoogle); err == nil {
+			t.Fatalf("token_uri %q must be rejected", uri)
+		}
+	}
+	target := filepath.Join(root, "secret.txt")
+	if err := os.WriteFile(target, []byte("secret-value\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(dir, "baidu.token")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadChannelCredentials(dir, EngineBaidu); err == nil {
+		t.Fatal("symlink credential must be rejected")
 	}
 }

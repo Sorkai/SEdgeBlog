@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -17,6 +18,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 type Engine string
@@ -196,25 +199,52 @@ func CredentialDir(dataDir string) string {
 	return filepath.Join(filepath.Dir(filepath.Clean(dataDir)), "credentials", "search")
 }
 
-// LoadCredentials reads whatever is present. A missing file is not an error:
-// the engine is simply reported as unconfigured.
+// LoadCredentials reads all channels strictly (kept for compatibility).
 func LoadCredentials(dir string) (Credentials, error) {
 	var out Credentials
-	if value, err := readSecret(filepath.Join(dir, "baidu.token")); err != nil {
+	if baidu, err := LoadChannelCredentials(dir, EngineBaidu); err != nil {
 		return out, err
 	} else {
+		out.BaiduToken = baidu.BaiduToken
+	}
+	if idx, err := LoadChannelCredentials(dir, EngineIndexNow); err != nil {
+		return out, err
+	} else {
+		out.IndexNow = idx.IndexNow
+	}
+	if g, err := LoadChannelCredentials(dir, EngineGoogle); err != nil {
+		return out, err
+	} else {
+		out.Google = g.Google
+	}
+	return out, nil
+}
+
+// LoadChannelCredentials loads only the requested search engine's credential so
+// a malformed file on one engine never breaks the other two channels.
+func LoadChannelCredentials(dir string, engine Engine) (Credentials, error) {
+	var out Credentials
+	switch engine {
+	case EngineBaidu:
+		value, err := readSecret(filepath.Join(dir, "baidu.token"))
+		if err != nil {
+			return out, err
+		}
 		out.BaiduToken = value
-	}
-	if value, err := readSecret(filepath.Join(dir, "indexnow.key")); err != nil {
-		return out, err
-	} else {
+	case EngineIndexNow:
+		value, err := readSecret(filepath.Join(dir, "indexnow.key"))
+		if err != nil {
+			return out, err
+		}
 		out.IndexNow = value
-	}
-	raw, err := os.ReadFile(filepath.Join(dir, "google-service-account.json"))
-	if err != nil && !os.IsNotExist(err) {
-		return out, fmt.Errorf("读取 Google 服务账号失败：%w", err)
-	}
-	if err == nil {
+	case EngineGoogle:
+		raw, err := readRegularCredentialFile(filepath.Join(dir, "google-service-account.json"), 64<<10)
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, unix.ENOENT) {
+			return out, nil
+		}
+		if err != nil {
+			return out, fmt.Errorf("读取 Google 服务账号失败：%w", err)
+		}
 		var account ServiceAccount
 		if err = json.Unmarshal(raw, &account); err != nil {
 			return out, errors.New("Google 服务账号 JSON 无法解析")
@@ -233,17 +263,60 @@ func LoadCredentials(dir string) (Credentials, error) {
 	return out, nil
 }
 
+// LoadCredentialPresence checks each engine independently without letting one
+// invalid credential hide valid ones.
+func LoadCredentialPresence(dir string) map[string]bool {
+	out := map[string]bool{"baidu": false, "indexnow": false, "google": false}
+	if creds, err := LoadChannelCredentials(dir, EngineBaidu); err == nil && creds.BaiduToken != "" {
+		out["baidu"] = true
+	}
+	if creds, err := LoadChannelCredentials(dir, EngineIndexNow); err == nil && creds.IndexNow != "" {
+		out["indexnow"] = true
+	}
+	if creds, err := LoadChannelCredentials(dir, EngineGoogle); err == nil && creds.Google != nil {
+		out["google"] = true
+	}
+	return out
+}
+
 func checkTokenURI(raw string) error {
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.Host != googleTokenHost {
+	if err != nil || u.Scheme != "https" || u.Host != googleTokenHost || u.User != nil || u.Path != "/token" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
 		return fmt.Errorf("Google 服务账号的 token_uri 必须是 https://%s/token", googleTokenHost)
 	}
 	return nil
 }
 
+func readRegularCredentialFile(path string, maxBytes int64) ([]byte, error) {
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	f := os.NewFile(uintptr(fd), path)
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("凭据不是普通文件")
+	}
+	if info.Size() > maxBytes {
+		return nil, errors.New("凭据文件过大")
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(raw)) > maxBytes {
+		return nil, errors.New("凭据文件过大")
+	}
+	return raw, nil
+}
+
 func readSecret(path string) (string, error) {
-	raw, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
+	raw, err := readRegularCredentialFile(path, 16<<10)
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, unix.ENOENT) {
 		return "", nil
 	}
 	if err != nil {
