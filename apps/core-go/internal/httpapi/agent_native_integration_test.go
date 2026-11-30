@@ -55,7 +55,10 @@ func (x *nativeAgentExecutor) EnqueueLinked(ctx context.Context, kind, input str
 	}
 	digest := sha256.Sum256(raw)
 	e = x.db.Tx(ctx, func(ctx context.Context) error {
-		_, e := x.db.Exec(ctx, "INSERT INTO go_executor_tasks(id,kind,input_path,input_digest,executor_digest,resource_revision,instance_id,epoch,attempt,fence,execution_key,state,created_at,updated_at) VALUES(?,?,?,?,?,'native-test','native-test','native-test',1,1,?,'queued',?,?)", id, kind, path, hex.EncodeToString(digest[:]), imageprocess.ProcessorVersion(), id, database.Now(), database.Now())
+		// The ledger no longer carries executor identity, epoch, fence or lease:
+		// tasks run as child processes of this core, so there is nothing to
+		// reconcile across containers.
+		_, e := x.db.Exec(ctx, "INSERT INTO go_executor_tasks(id,kind,input_path,input_digest,state,created_at,updated_at) VALUES(?,?,?,?,'queued',?,?)", id, kind, path, hex.EncodeToString(digest[:]), database.Now(), database.Now())
 		if e != nil {
 			return e
 		}
