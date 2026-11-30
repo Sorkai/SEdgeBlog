@@ -42,7 +42,8 @@
     "test:e2e": "playwright test",
     "test:e2e:chromium": "playwright test --project=chromium",
     "test:go:stack": "python3 tests/go-production-stack.py --i-understand-this-is-synthetic",
-    "check:dependency-licenses": "node tools/generate-dependency-licenses.mjs --check"
+    "check:dependency-licenses": "node tools/generate-dependency-licenses.mjs --check",
+    "media:recheck": "node tools/preflight/media-recheck.mjs"
   },
   "dependencies": {
     "gray-matter": "^4.0.3",
