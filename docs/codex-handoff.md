@@ -36,6 +36,11 @@
 - 上传失败不再保留加密凭据；进程重启后重试靠远端 `Inspect` 与 checkpoint 幂等，而不是恢复密文。
 - 主题运行时摘要由镜像构建时写入 `tools/runtime-digest.txt`；本地开发首次启动会调用 Node 计算一次。
 
+## 补充轮：上线前全栈审计与质量加固（2026-11-30，分支 `audit/post-consolidation-hardening`）
+
+- 完成面向正式上线的六大领域深审与分批加固，详见[上线前审计与部署就绪报告](evidence/pre-launch-audit-2026-11-30.md)。
+- 核心加固成果：`sedge-core` 裁剪至 1.56 GB（-395.5 MB）、`sedge-updater` 提额至 `192m`/`128` PIDs 并隔离 `/updater-state`、补齐 `sedge recover-account` 离线恢复解锁命令、补齐 `uploadtask` 与 `Updates.vue` 回归测试、修复容器全量备份与纯库恢复内置主题重物化、清理架构瘦身死脚本与过时 `.env.example`；全量单测、原生 Go 测试、Playwright E2E 与双路径容器灾备实测通过。
+
 ## 历史
 
 2026-11-23 之前的 Go 依赖升级、审查修复与迁移证据见 `docs/archive/` 和[变更记录](../CHANGELOG.md)。那些记录里的命令与路径按当时架构书写，不能直接用于当前实例。

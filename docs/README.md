@@ -33,6 +33,7 @@
 
 - [核心运行时合并设计](core-runtime-consolidation-design.md)：当前架构的唯一权威说明——两个镜像、执行器全部进 `core`、极简 CNB 更新边车、2/4/8/16 GiB 档位。
 - [本轮实施证据](evidence/core-runtime-consolidation-2026-11-30.md)：改造范围、门禁结果与未覆盖边界。
+- [上线前审计与部署就绪报告（2026-11-30）](evidence/pre-launch-audit-2026-11-30.md)：两镜像架构全栈审计、镜像瘦身与容器级压力/灾备实测结论及 1Panel 上线 Runbook。
 - [全方面排查报告（2026-09-27）原文副本与逐条整改状态](evidence/audit-2026-09-27-report.md)、[整改记录](../changelog/2026-09-27-full-audit-remediation.md)：修复依据、已修复/部分修复/不成立/不处理的判定。
 - [AI 操作接口与 skills 设计](ai-operations-design.md)、[调研依据](ai-operations-research.md)：原始设计与调研；当前操作方式见 [AI 操作指南](ai-operations-guide.md)，接口约定见[实施契约](ai-operations-implementation-contract.md)。
 - [联系表单设计草案](contact-form-design.md)：`form` 内容类型与 `form_submissions` 的数据模型、接口、反滥用和保留期；未实现，本轮只预留契约字段。
