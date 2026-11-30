@@ -52,13 +52,16 @@ CI：`.github/workflows/online-update-{release,promote}.yml`；`.cnb.yml` 删 `c
 | --- | --- |
 | `go vet ./...` | 通过 |
 | `go test -race ./...` | 通过，40 个包，无跳过 |
+| `go test -tags native ./...` | 通过（libvips 真实图片流程） |
+| `tests/installation-console-smoke.py` | 11 个用例全部通过 |
+| CNB CI | 6 条流水线全绿，4m52s |
 | `tsc --noEmit` | 0 错误 |
 | ESLint | 1 个既有 warning（`apps/site` 既有代码） |
 | 根测试（`node --test`） | 136 项通过 |
 | 后台测试 | 87 项通过 |
 | `build -w @sedge/admin`、`build -w @sedge/site` | 通过 |
 | 分包预算 | 通过（`*updates*` → `src-*`，130000/36000） |
-| `check:repository` | 835 个路径、105 份当前 Markdown |
+| `check:repository` | 827 个路径、105 份当前 Markdown |
 | `check:private` | 0 违规 |
 | `check:ai` | 9 个技能、61 项操作 |
 | `check:format`、`check:dependency-licenses` | 通过 |
@@ -83,6 +86,19 @@ CI：`.github/workflows/online-update-{release,promote}.yml`；`.cnb.yml` 删 `c
 | `compose/` 目录 root 所有 | 边车无法原子替换 `.env`（rename 需要目录写权限） | `prepare-hosted.sh` 把编排目录交给 `1000:1000` |
 | `sigstore`/`go-tuf` 已无引用仍在 `go.mod` | 多余的供应链面与构建体积 | `go mod tidy`，并删除 `//go:build docker` 的过期媒体测试 |
 | `internal/executor` 等四包零测试 | 重构核心无回归保护 | 补 6 个测试文件（见上表） |
+
+## 5b. 首轮 CI 暴露的 CI 侧问题
+
+上一节的四处是代码缺陷；CI 本身还有四处配置/环境问题，同一天修完才全绿：
+
+| 现象 | 根因 | 修法 |
+| --- | --- | --- |
+| `validate`/`go-core`/`image-core` 同时倒在 `vue-tsc` | 删依赖时把仍在用的 `@types/qrcode` 一起删了；本机 `node_modules` 残留掩盖 | 补回 `apps/admin` 的 devDependency，重建 `package-lock`（顺带少 1767 行锁定记录） |
+| `image-updater` 构建失败 | `docker-cli` 不是 Docker 仓库里的包名 | 改成 `docker-ce-cli` |
+| `browser-e2e` 报 `go: command not found` | 套件改为启动真正的 `sedge` 二进制，Node 镜像没有编译器 | 新增 `tools/ci/install-go.sh`（同源 JSON 校验 sha256）并加模块缓存卷 |
+| 许可门禁过期 | `go.mod` 去掉了 sigstore/go-tuf | 重算产物：模块 103 → 93 |
+
+读失败日志要拼对两个 id：`/{repo}/-/build/logs/stage/{sn}/{pipelineId}/{stageId}`，`sn` 是 `cnb-97a-1k8l6qhgo`，`pipelineId` 是 `cnb-97a-1k8l6qhgo-001`。
 
 ## 6. 未覆盖的边界
 

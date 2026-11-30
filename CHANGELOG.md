@@ -24,7 +24,11 @@
 
 **文档**：`docs/README.md`、[Go 容器运行](docs/go-container-deployment.md)、[容器镜像](docs/container-images.md)、[资源配置](docs/go-resource-configuration.md)、[媒体管理](docs/media-management.md)、[日常运维](docs/operations.md)、[发布准备](docs/release-readiness.md)、[开发交接](docs/codex-handoff.md)、[安装与首次启动](docs/browser-installation.md) 全部重写；11 份过期设计移入 `docs/archive/`，`AGENTS.md`、`README.md`、`CONTRIBUTING.md`、`findings.md`、`task_plan.md` 同步。
 
-**门禁结果**：`go vet ./...` 与 `go test -race ./...` 通过，`tsc --noEmit` 零错误，ESLint 仅剩一个既有 warning，根测试 136 项、后台测试 87 项、两个前端构建、分包预算、`check:repository`（835 个路径、105 份当前文档）、`check:private`、`check:ai`（9 个技能 / 61 项操作）、`check:format`、`check:dependency-licenses`、`tools/install/test_install.py` 全绿。未覆盖：真实宿主安装到发布、24h soak、备份恢复与更新回滚演练需目标机授权。
+**首轮 CI 修复（同日）**：第一次推送 6 条流水线全红，逐条读日志后定位四处：`@types/qrcode` 被误删导致 `vue-tsc` 在干净安装下失败（本机 node_modules 残留掩盖了它）；`Dockerfile.updater` 里 `docker-cli` 不是有效包名，应为 `docker-ce-cli`；`browser-e2e` 改成启真正的 `sedge` 二进制后需要 Go，新增 `tools/ci/install-go.sh` 从 golang.google.cn 取与 `go.mod` 同版本的 tarball 并校验 sha256；第三方许可产物按新 `go.mod` 重算（模块 103 → 93）。第二轮 6/6 全绿，4m52s。
+
+同时修掉安装控制台冒烟暴露的四个真缺陷：执行器工作目录从未创建（新数据卷上第一个 build/render/theme-inspect 就 ENOENT）、主题包检查把 `theme-inspect` 输入按 `build` 入队、`executor-entry` 把 Node 精确补丁版本校验扩到了每个任务（本机 24.22.3 与镜像 24.20.0 不等即全挂）、完整备份的代码清单仍列着已删除的 `apps/server` 与两个旧 Dockerfile（`POST /api/admin/backups` 直接 500）。另修 `-tags native` 下仍在写已删列的插入语句。
+
+**门禁结果**：`go vet ./...`、`go test -race ./...`、`go test -tags native ./...`、`tsc --noEmit`、ESLint（仅一个既有 warning）、根测试 136 项与后台测试 87 项（合计 223）、两个前端构建、分包预算、`check:repository`（827 个路径、105 份当前文档）、`check:private`、`check:ai`（9 个技能 / 61 项操作）、`check:format`、`check:dependency-licenses`、`tools/install/test_install.py` 全绿。未覆盖：真实宿主安装到发布、24h soak、备份恢复与更新回滚演练需目标机授权。
 
 ## 2026-11-29
 

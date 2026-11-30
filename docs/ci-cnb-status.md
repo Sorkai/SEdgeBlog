@@ -20,11 +20,13 @@ npm run ci:status -- --json          # 原始返回，给别的脚本吃
 构建 cnb-56d-1k83okvtn  3ab7daf1  main  push  成功  6m59s  fix(security): 升级四个受影响依赖…
 
 流水线                    状态      耗时      失败阶段
-validate                  成功      3m40s
-go-core                   成功      6m42s
-browser-e2e               成功      5m38s
-…
-共 11 条流水线：11 成功、0 失败/取消、0 未结束
+validate                  成功      1m04s
+go-core                   成功      4m43s
+browser-e2e               成功      4m23s
+confidentiality-output    成功      15s
+image-core                成功      4m06s
+image-updater             成功      1m34s
+共 6 条流水线：6 成功、0 失败/取消、0 未结束
 ```
 
 ## 为什么以前「有时候能读、有时候不能」
@@ -67,7 +69,7 @@ browser-e2e               成功      5m38s
 
 状态取值：构建级是 `pending` / `success` / `error` / `cancel`；流水线级还会出现 `running` 之类。脚本把它们统一成「成功 / 失败 / 取消 / 等待 / 进行中」。
 
-**构建级字段比流水线级晚一拍**：11 条流水线全绿后，`build/logs` 里的 `status` 仍可能是 `pending`（2026-11-28 实测，全绿后 6 分钟依然如此）。所以脚本显示的状态按 `pipelinesStatus` 统计推导，不直接取那个字段；`--json` 仍输出原始值。退出码一直用的是流水线级判定，没有受影响。
+**构建级字段比流水线级晚一拍**：流水线全绿后，`build/logs` 里的 `status` 仍可能是 `pending`（2026-11-28 实测，全绿后 6 分钟依然如此）。所以脚本显示的状态按 `pipelinesStatus` 统计推导，不直接取那个字段；`--json` 仍输出原始值。退出码一直用的是流水线级判定，没有受影响。
 
 ## 令牌刷新（脚本里已实现）
 
@@ -87,21 +89,20 @@ grant_type=refresh_token&refresh_token=<refresh_token>&client_id=cnb_cli
 | 改动类型 | 跑什么 | 实测耗时 |
 | --- | --- | --- |
 | 只改 Markdown | 只有 `validate`，且只跑规则/隐私/审计/许可/AI/格式 | **1m29s** |
-| 只改 `Dockerfile*` | 六条镜像 + `container-node-compat` + `validate`（跳过代码检查） | **2m39s** |
-| 只改 Go 代码 | `go-core` + 四条 Go 镜像 + `image-core`，Node 镜像跳过 | 约 4m30s |
-| 改前端代码 | `validate` 全跑 + `go-core` + `browser-e2e` + Node 侧镜像 | 约 4m30s |
+| 只改 `Dockerfile*` | 两个镜像 + `validate`（跳过代码检查） | 2–3 分钟 |
+| 只改 Go 代码 | `go-core` + `image-core` + `image-updater` | 约 4m50s |
+| 改前端代码 | `validate` 全跑 + `go-core` + `browser-e2e` + `image-core` | 约 4m50s |
 
-**`validate` 的 stage 分两组**：仓库规则、隐私扫描、依赖审计、许可清单、AI 技能包、格式检查**总是**跑（它们读整个仓库或锁文件，与改动类型无关，合计十几秒）；tsc、ESLint、主题 XSS、523 项单测、两个前端构建、分包预算只在 `paths-web` 命中时跑。
+**`validate` 的 stage 分两组**：仓库规则、隐私扫描、依赖审计、许可清单、AI 技能包、格式检查**总是**跑（它们读整个仓库或锁文件，与改动类型无关，合计十几秒）；tsc、ESLint、主题 XSS、223 项单测、两个前端构建、分包预算只在 `paths-web` 命中时跑。
 
-**镜像按技术栈分三组**，按各 Dockerfile 的 COPY 指令维护：
+**镜像按技术栈分三组**，按各 Dockerfile 的 COPY 指令维护。合并成两个镜像后只剩两条构建流水线：
 
 | 组 | 流水线 | 触发路径 |
 | --- | --- | --- |
-| `paths-node` | `image-node`、`image-executor`、`container-node-compat` | admin、site、server、packages、themes、入口脚本 |
-| `paths-go` | `image-runner`、`image-media`、`image-upload` | `apps/core-go/**` 与两份 Go 许可产物 |
-| `paths-full` | `image-core`（双栈） | 前两组的并集 |
+| `paths-go` | `image-updater` | `apps/core-go/**` 与两份 Go 许可产物 |
+| `paths-full` | `image-core`（双栈） | Go 组与前端组的并集 |
 
-`go-core` 与 `browser-e2e` 用 `paths-app`（含 Go 与前端）：前者要先构建 admin 再跑 HTTP 差分，后者测的是真实浏览器里的前后端交互。
+`paths-node` 仍保留，供 `paths-full` 复用其清单。`go-core` 与 `browser-e2e` 用 `paths-app`（含 Go 与前端，另加 `tools/ci/**` 与 `tools/e2e/**`）：前者要先构建 admin 再跑 Go 测试与安装控制台冒烟，后者测的是真实浏览器里的前后端交互，并且需要就地编译 `sedge` 二进制。
 
 **三个会退回全跑的情况**（都是「宁可多跑」方向）：
 
@@ -109,7 +110,7 @@ grant_type=refresh_token&refresh_token=<refresh_token>&client_id=cnb_cli
 - `tag_push` 不属于可统计变更的事件，打标签发版时全跑；
 - 单次变更超过 300 个文件时，超限部分不参与匹配。
 
-所以看到「11 条全跑」不一定是过滤失效，先看这次改动是不是上述三种之一。
+所以看到「6 条全跑」不一定是过滤失效，先看这次改动是不是上述三种之一。
 
 **本地 `npm run verify` 仍是所有检查的并集**，CI 按改动跑的是它的子集。CI 绿了只代表这次改动涉及的检查过了；要完整结论，本地复跑 `verify`。
 
@@ -131,19 +132,19 @@ CNB 跑在腾讯云，2026-11-28 实测（本机到各源）：
 
 ## 关键路径：只有最长的那条决定等待时间
 
-11 条流水线是并行跑的，一次构建的墙钟时间等于**最长的那条**，不是各条之和。2026-11-28 实测：把六条镜像从 8 核提到 16 核，镜像本身快 14–28%，构建总时长仍是 276s（此前中位数 280s）——因为 `go-core` 要 4m30，始终压在图的最右边。
+6 条流水线是并行跑的，一次构建的墙钟时间等于**最长的那条**，不是各条之和。2026-11-30 两镜像首轮全绿实测 4m52s：`go-core` 4m43、`browser-e2e` 4m23、`image-core` 4m06、`image-updater` 1m34、`validate` 1m04、`confidentiality-output` 15s。关键路径是 `go-core`，与它几乎并列的是需要就地编译 Go 二进制的 `browser-e2e`。
 
 所以「优化 CI」先看这次改的是哪一类文件：
 
 | 改动类型 | 谁在关键路径上 | 大约 |
 | --- | --- | --- |
 | 只改 Markdown | `validate`（内部也只跑规则类） | 20–45 秒 |
-| 只改 Dockerfile | `validate` + 六条镜像 | 2–3 分钟 |
-| 改业务代码 | **`go-core`**（3m01）与 `browser-e2e`（2m50），镜像 2 分钟上下不是瓶颈 | 约 3m40 |
+| 只改 Dockerfile | `validate` + 两个镜像 | 2–3 分钟 |
+| 改业务代码 | **`go-core`**（4m43）与 `browser-e2e`（4m23），`image-core` 4m06 | 约 4m50 |
 
-优化不在关键路径上的流水线不会缩短等待，只会多花配额。这条结论是拿数据换来的：2026-11-28 把六条镜像从 8 核提到 16 核，镜像本身快 14–28%，构建总时长一点没变。
+优化不在关键路径上的流水线不会缩短等待，只会多花配额。这条结论是拿数据换来的：2026-11-28（当时还是六镜像拓扑）把镜像从 8 核提到 16 核，镜像本身快 14–28%，构建总时长一点没变。
 
-`go-core` 原来 4m30，其中 `安装 API 与账号恢复控制台冒烟` 占 160s——11 个用例串行跑，而整段 CPU 占用只有 17%，时间都花在等进程启动与 HTTP 上。改成 4 路并发后该阶段 61.5s，`go-core` 降到 3m01。现在它与 `browser-e2e`（2m50）几乎并列关键路径。
+`go-core` 的 `安装 API 与账号恢复控制台冒烟` 曾占 160s——11 个用例串行跑，而整段 CPU 占用只有 17%，时间都花在等进程启动与 HTTP 上。改成 4 路并发后该阶段 61.5s，`go-core` 降到 3m01。现在它与 `browser-e2e`（2m50）几乎并列关键路径。
 
 ## 边界
 

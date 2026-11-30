@@ -22,7 +22,13 @@
 | `.env` 建成 `root:root 0600` | 边车改不了 `SEDGE_CORE_IMAGE`，在线更新必失败 | 安装器与 `prepare-hosted.sh` 都改成 `1000:1000`；`verify-hosted.sh` 把属主当失败项 |
 | `sigstore` 与 `go-tuf` 已无引用却仍在 `go.mod` | 多余供应链面与构建体积 | `go mod tidy`，顺带删掉 `//go:build docker` 的过期媒体测试 |
 
-**门禁结果**（本机）：`go vet ./...`、`go test -race ./...`、`tsc --noEmit`（0 错误）、ESLint（1 个既有 warning）、根测试 136 项、后台测试 87 项、`build -w @sedge/admin`、`build -w @sedge/site`、分包预算、`check:repository`（835 路径 / 105 份当前文档）、`check:private`、`check:ai`（9 技能 / 61 操作）、`check:format`、`check:dependency-licenses`、`tools/install/test_install.py` 全绿。
+**首轮 CI 两轮才绿**。第一次推送 6 条流水线全红：`validate`、`go-core`、`image-core` 都倒在 `vue-tsc`（`@types/qrcode` 被我误删，本机 node_modules 残留掩盖了它）；`image-updater` 倒在 `docker-cli` 这个不存在的包名；`browser-e2e` 倒在 `go: command not found`。修完第二轮 6/6 通过，4m52s。
+
+读日志的办法记一下：`/{repo}/-/build/logs/stage/{sn}/{pipelineId}/{stageId}`，`sn` 是构建号（`cnb-97a-...`），`pipelineId` 是 `...-001` 这种带序号的，两者不同，混用会 404。
+
+**安装控制台冒烟一次挖出四个真缺陷**（都写进上面那张表之外的独立修复）：执行器工作目录从未创建、`theme-inspect` 输入按 `build` 入队、`executor-entry` 把 Node 精确补丁版本校验扩到每个任务、完整备份代码清单仍列 `apps/server`。前两个在容器里同样会踩，第三个会让任何「镜像 Node 版本与开发机不同」的环境全任务失败。
+
+**门禁结果**（本机）：`go vet ./...`、`go test -race ./...`、`go test -tags native ./...`、`tsc --noEmit`（0 错误）、ESLint（1 个既有 warning）、根测试 136 项、后台测试 87 项、`build -w @sedge/admin`、`build -w @sedge/site`、分包预算、`check:repository`（827 路径 / 105 份当前文档）、`check:private`、`check:ai`（9 技能 / 61 操作）、`check:format`、`check:dependency-licenses`、`tools/install/test_install.py` 全绿。
 
 **过程中真正花时间的失败**（都记下来免得重踩）：
 
