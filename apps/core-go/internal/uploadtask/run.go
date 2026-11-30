@@ -40,19 +40,18 @@ func Execute(ctx context.Context, plan Plan, source, workRoot string, bridge Bri
 	if plan.Provider != nil {
 		role = "artifact.zip"
 	}
-	target := filepath.Join(root, role)
-	if err = copyFile(source, target); err != nil {
-		return Result{SchemaVersion: 1, ErrorCode: "UPLOAD_FAILED"}, err
+	reconcileOnly := plan.Provider == nil && plan.Storage != nil && plan.Storage.ReconcileOnly
+	var inputDigest string
+	var manifest inputManifest
+	if !reconcileOnly {
+		target := filepath.Join(root, role)
+		size, digest, copyErr := copyAndDigestFile(source, target)
+		if copyErr != nil {
+			return Result{SchemaVersion: 1, ErrorCode: "UPLOAD_FAILED"}, copyErr
+		}
+		inputDigest = digest
+		manifest = inputManifest{role: {Role: role, Size: size, SHA256: inputDigest}}
 	}
-	inputDigest, err := digestFile(target)
-	if err != nil {
-		return Result{SchemaVersion: 1, ErrorCode: "UPLOAD_FAILED"}, err
-	}
-	info, err := os.Stat(target)
-	if err != nil {
-		return Result{SchemaVersion: 1, ErrorCode: "UPLOAD_FAILED"}, err
-	}
-	manifest := inputManifest{role: {Role: role, Size: info.Size(), SHA256: inputDigest}}
 	secrets, err := bridge.Credentials(ctx)
 	if err != nil {
 		return Result{SchemaVersion: 1, ErrorCode: "UPLOAD_FAILED"}, err
@@ -81,47 +80,48 @@ type inputFile struct {
 
 type inputManifest map[string]inputFile
 
-func copyFile(source, target string) error {
+const maxUploadSourceBytes int64 = 600 << 20
+
+func copyAndDigestFile(source, target string) (int64, string, error) {
 	in, err := os.Open(source)
 	if err != nil {
-		return err
+		return 0, "", err
 	}
 	defer in.Close()
 	info, err := in.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > 600<<20 {
-		return errors.New("upload source invalid")
+	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > maxUploadSourceBytes {
+		return 0, "", errors.New("upload source invalid")
 	}
 	out, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
-		return err
+		return 0, "", err
 	}
-	_, copyErr := io.Copy(out, in)
+	hash := sha256.New()
+	written, copyErr := io.Copy(io.MultiWriter(out, hash), io.LimitReader(in, maxUploadSourceBytes+1))
+	if copyErr == nil && (written <= 0 || written > maxUploadSourceBytes || written != info.Size()) {
+		copyErr = errors.New("upload source invalid")
+	}
 	if copyErr == nil {
 		copyErr = out.Sync()
 	}
 	closeErr := out.Close()
 	if copyErr != nil {
-		return copyErr
+		_ = os.Remove(target)
+		return 0, "", copyErr
 	}
-	return closeErr
-}
-
-func digestFile(path string) (string, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return "", err
+	if closeErr != nil {
+		_ = os.Remove(target)
+		return 0, "", closeErr
 	}
-	defer file.Close()
-	hash := sha256.New()
-	if _, err = io.Copy(hash, file); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(hash.Sum(nil)), nil
+	return written, hex.EncodeToString(hash.Sum(nil)), nil
 }
 
 func execute(ctx context.Context, plan Plan, secrets Secrets, root, inputDigest string, manifest inputManifest, bridge Bridge) (Result, error) {
 	result := Result{SchemaVersion: 1}
 	clientHTTP := bridge.HTTPClient()
+	if clientHTTP == nil {
+		return result, errors.New("upload HTTP client required")
+	}
 	defer clientHTTP.CloseIdleConnections()
 	if plan.Operation == "cloudflare-assets" || plan.Operation == "edgeone-assets" {
 		if plan.Provider == nil || plan.Storage != nil || plan.Provider.Operation != plan.Operation {
@@ -152,9 +152,10 @@ func execute(ctx context.Context, plan Plan, secrets Secrets, root, inputDigest 
 			}
 			seen[f.Path] = true
 		}
-		plan.Provider.Directory = directory
+		providerPlan := *plan.Provider
+		providerPlan.Directory = directory
 		client := providers.Client{HTTP: clientHTTP}
-		receipt, e := client.DirectTransfer(ctx, *plan.Provider, secrets.Provider)
+		receipt, e := client.DirectTransfer(ctx, providerPlan, secrets.Provider)
 		result.Manifest = receipt.Manifest
 		result.Verified = receipt.Verified
 		return result, e
@@ -188,9 +189,15 @@ func execute(ctx context.Context, plan Plan, secrets Secrets, root, inputDigest 
 		if p.ReconcileOnly {
 			return result, &storage.ObjectMismatch{Message: "尚未找到完整的远端版本，可以重试补齐"}
 		}
+		if inputDigest != p.Expected.SHA256 {
+			return result, &storage.ObjectMismatch{Message: "本地源文件摘要与上传意图不一致"}
+		}
 		var old json.RawMessage
 		if p.Checkpoint != nil {
-			old, _ = json.Marshal(p.Checkpoint)
+			old, e = json.Marshal(p.Checkpoint)
+			if e != nil {
+				return result, e
+			}
 		}
 		e = adapter.Write(ctx, p.Key, filepath.Join(root, "source.bin"), p.Expected, old, func(cp storage.Checkpoint) error {
 			checkpoint := BridgeCheckpoint{SchemaVersion: 1, InputDigest: inputDigest, Identity: cp.Identity, Digest: cp.SHA256, ObjectKey: cp.Key, UploadID: cp.UploadID, Parts: []BridgePart{}}

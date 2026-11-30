@@ -45,7 +45,7 @@ func main() {
 	}
 	options := imageprocess.RunOptions{WorkRoot: work, FFprobe: ffprobe}
 	if e := imageprocess.Run(ctx, os.Stdin, os.Stdout, options); e != nil {
-		fmt.Fprintln(os.Stderr, "MEDIA_EXECUTOR_FAILED")
+		fmt.Fprintln(os.Stderr, `{"error":{"code":"MEDIA_EXECUTOR_FAILED"}}`)
 		os.Exit(1)
 	}
 }

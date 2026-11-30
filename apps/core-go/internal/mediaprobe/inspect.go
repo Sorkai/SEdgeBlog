@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -74,8 +75,11 @@ func Inspect(ctx context.Context, path, kind, ffprobe string) (protocol.InspectR
 	if json.Unmarshal([]byte(output), &data) != nil {
 		return result, errors.New("音视频检查未完成，请重新导出文件")
 	}
-	duration, _ := strconv.ParseFloat(data.Format.Duration, 64)
-	if len(data.Streams) == 0 || duration > 86400 {
+	duration, durErr := strconv.ParseFloat(data.Format.Duration, 64)
+	if data.Format.Duration != "" && durErr != nil {
+		return result, errors.New("音视频容器无效或超出尺寸/时长上限")
+	}
+	if len(data.Streams) == 0 || math.IsNaN(duration) || math.IsInf(duration, 0) || duration < 0 || duration > 86400 {
 		return result, errors.New("音视频容器无效或超出尺寸/时长上限")
 	}
 	videos, audios := 0, 0
@@ -159,6 +163,14 @@ func probeCommand(ctx context.Context, command, path string) (stdout string, cod
 		"-i", path,
 	)
 	cmd.Env = []string{"PATH=/usr/bin:/bin", "LANG=C", "LC_ALL=C"}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		if cmd.Process == nil {
+			return nil
+		}
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		return nil
+	}
 	out := &limitedBuffer{limit: 65536}
 	stderr := &limitedBuffer{limit: 65536}
 	cmd.Stdout = out

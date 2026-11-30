@@ -83,6 +83,7 @@ func (a *App) renderPreview(ctx context.Context, p *security.Principal, raw any)
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
+		_ = a.options.Executors.Cancel(cleanup, task)
 		_ = a.options.Executors.Discard(cleanup, task)
 	}()
 	output, e := a.options.Executors.Await(ctx, task)

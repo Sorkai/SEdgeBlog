@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/aliyun/alibabacloud-oss-go-sdk-v2/oss"
 	osscred "github.com/aliyun/alibabacloud-oss-go-sdk-v2/oss/credentials"
@@ -48,6 +49,25 @@ func absent(e error) bool {
 		}
 	}
 	return false
+}
+
+func isNoSuchUpload(e error) bool {
+	if e == nil {
+		return false
+	}
+	var code interface{ ErrorCode() string }
+	if errors.As(e, &code) && code.ErrorCode() == "NoSuchUpload" {
+		return true
+	}
+	var oe *oss.ServiceError
+	if errors.As(e, &oe) && oe.Code == "NoSuchUpload" {
+		return true
+	}
+	var ce *cos.ErrorResponse
+	if errors.As(e, &ce) && ce.Code == "NoSuchUpload" {
+		return true
+	}
+	return strings.Contains(e.Error(), "NoSuchUpload")
 }
 func disposition(mime string) string {
 	if mime == "application/pdf" {

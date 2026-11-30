@@ -65,7 +65,7 @@ func ValidateURL(raw string, privateAllowed, allowPath bool, cidrs string) (*url
 }
 func HTTPClient(privateAllowed bool, cidrs string) *http.Client {
 	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
-	tr := &http.Transport{Proxy: nil, ForceAttemptHTTP2: true, MaxIdleConns: 8, MaxIdleConnsPerHost: 2, IdleConnTimeout: 60 * time.Second, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 10 * time.Second, DisableCompression: true}
+	tr := &http.Transport{Proxy: nil, ForceAttemptHTTP2: true, MaxIdleConns: 8, MaxIdleConnsPerHost: 2, IdleConnTimeout: 60 * time.Second, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 30 * time.Second, DisableCompression: true}
 	tr.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
 		host, port, e := net.SplitHostPort(address)
 		if e != nil {
@@ -90,5 +90,7 @@ func HTTPClient(privateAllowed bool, cidrs string) *http.Client {
 		}
 		return nil, last
 	}
-	return &http.Client{Transport: tr, Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("存储重定向不可用") }}
+	// Do not pin a global Client.Timeout across large streaming GET/PUT bodies;
+	// transport handshake/header timeouts plus caller ctx deadlines bound each call.
+	return &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("存储重定向不可用") }}
 }

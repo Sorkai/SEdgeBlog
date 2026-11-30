@@ -261,4 +261,19 @@ func TestExecutableResolvesBareCommandName(t *testing.T) {
 	}
 }
 
+func TestRunProcessRejectsFloodedStdoutWithoutDeadlock(t *testing.T) {
+	// Child writes 256 KiB (>64KiB pipe buffer) with no newline; writeOutput
+	// must fail cleanly via ReadSlice and cancel+close stdout without waiting for timeout.
+	s := spec(t, childScript(t, `dd if=/dev/zero bs=1024 count=256 2>/dev/null | tr '\0' 'a'`))
+	s.Timeout = 10 * time.Second
+	start := time.Now()
+	err := RunProcess(context.Background(), s)
+	if err == nil {
+		t.Fatal("expected flooded stdout to fail")
+	}
+	if elapsed := time.Since(start); elapsed > 4*time.Second {
+		t.Fatalf("RunProcess deadlocked for %s on flooded stdout", elapsed)
+	}
+}
+
 func contains(haystack, needle string) bool { return strings.Contains(haystack, needle) }

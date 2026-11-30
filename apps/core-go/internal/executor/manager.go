@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -50,20 +51,35 @@ type Options struct {
 }
 
 type Manager struct {
-	DB        *database.Store
-	Root      string
-	Options   Options
-	nodeOnce  sync.Once
-	nodeErr   error
-	mediaOnce sync.Once
-	mediaOK   bool
-	mediaErr  error
-	running   map[string]int
-	mu        sync.Mutex
+	DB           *database.Store
+	Root         string
+	Options      Options
+	nodeOnce     sync.Once
+	nodeErr      error
+	mediaOnce    sync.Once
+	mediaOK      bool
+	mediaErr     error
+	running      map[string]int
+	heavyRunning int
+	active       map[string]context.CancelFunc
+	wg           sync.WaitGroup
+	mu           sync.Mutex
+}
+
+var heavyKinds = map[string]bool{
+	"build":         true,
+	"theme-inspect": true,
+	"media":         true,
 }
 
 func New(db *database.Store, options Options) *Manager {
-	m := &Manager{DB: db, Root: options.Root, Options: options, running: map[string]int{}}
+	m := &Manager{
+		DB:      db,
+		Root:    options.Root,
+		Options: options,
+		running: map[string]int{},
+		active:  map[string]context.CancelFunc{},
+	}
 	if m.Options.Now == nil {
 		m.Options.Now = time.Now
 	}
@@ -176,23 +192,18 @@ func (m *Manager) Initialize(ctx context.Context) error {
 	return nil
 }
 
-// cleanWorkRoots removes stale scratch directories once at startup. It never
-// touches task inputs or outputs, which the ledger still references.
+// cleanWorkRoots removes leftover scratch directories at startup. Task inputs
+// and outputs live under Root and are left untouched here.
 func (m *Manager) cleanWorkRoots() {
 	if m.Options.WorkRoot == "" {
 		return
 	}
-	cutoff := m.Options.Now().Add(-24 * time.Hour)
 	entries, err := os.ReadDir(m.Options.WorkRoot)
 	if err != nil {
 		return
 	}
 	for _, entry := range entries {
 		if !entry.IsDir() {
-			continue
-		}
-		info, err := entry.Info()
-		if err != nil || info.ModTime().After(cutoff) {
 			continue
 		}
 		_ = os.RemoveAll(filepath.Join(m.Options.WorkRoot, entry.Name()))
@@ -256,11 +267,12 @@ func copyInput(source, target string, limits map[string]int64) (string, error) {
 	if err != nil || !info.Mode().IsRegular() {
 		return "", errors.New("executor input invalid")
 	}
+	const inputHeaderSlack int64 = 64 << 10
 	total := int64(0)
 	for _, limit := range limits {
 		total += limit
 	}
-	if total > 0 && info.Size() > total {
+	if total > 0 && info.Size() > total+inputHeaderSlack {
 		return "", errors.New("executor input exceeds limit")
 	}
 	out, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
@@ -350,6 +362,19 @@ func (m *Manager) Release(ctx context.Context, id string) error {
 	return os.RemoveAll(filepath.Join(m.Root, id))
 }
 
+// Cancel aborts a queued or running task so disconnected callers (such as
+// debounced markdown previews) stop saturating the worker pool.
+func (m *Manager) Cancel(ctx context.Context, id string) error {
+	m.mu.Lock()
+	cancel := m.active[id]
+	m.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	_, err := m.DB.Exec(ctx, "UPDATE go_executor_tasks SET state='cancelled',error_code='CANCELLED',updated_at=? WHERE id=? AND state='queued'", m.now(), id)
+	return err
+}
+
 // Discard removes a failed or cancelled task together with its copied blobs.
 // Only preview rendering uses it: the row is not referenced by any cache.
 func (m *Manager) Discard(ctx context.Context, id string) error {
@@ -370,9 +395,10 @@ func (m *Manager) Discard(ctx context.Context, id string) error {
 	return os.RemoveAll(filepath.Join(m.Root, id))
 }
 
-// Run claims queued rows and executes them with one worker per kind slot. It
-// keeps the core's HTTP server independent from any task failure.
+// Run claims queued rows and executes them with bounded concurrency. It
+// waits for active child processes before returning on shutdown.
 func (m *Manager) Run(ctx context.Context) {
+	defer m.wg.Wait()
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 	for {
@@ -393,6 +419,9 @@ func (m *Manager) dispatch(ctx context.Context) {
 		for {
 			m.mu.Lock()
 			remaining := spec.Concurrency - m.running[kind]
+			if heavyKinds[kind] && m.heavyRunning >= 1 {
+				remaining = 0
+			}
 			m.mu.Unlock()
 			if remaining <= 0 {
 				break
@@ -403,12 +432,20 @@ func (m *Manager) dispatch(ctx context.Context) {
 			}
 			m.mu.Lock()
 			m.running[kind]++
+			if heavyKinds[kind] {
+				m.heavyRunning++
+			}
 			m.mu.Unlock()
+			m.wg.Add(1)
 			go func(kind, id string, spec KindSpec) {
 				defer func() {
 					m.mu.Lock()
 					m.running[kind]--
+					if heavyKinds[kind] {
+						m.heavyRunning--
+					}
 					m.mu.Unlock()
+					m.wg.Done()
 				}()
 				m.execute(ctx, kind, id, spec)
 			}(kind, id, spec)
@@ -434,24 +471,40 @@ func (m *Manager) claim(ctx context.Context, kind string) (string, bool) {
 }
 
 func (m *Manager) execute(ctx context.Context, kind, id string, spec KindSpec) {
+	taskCtx, taskCancel := context.WithCancel(ctx)
+	m.mu.Lock()
+	m.active[id] = taskCancel
+	m.mu.Unlock()
+	defer func() {
+		taskCancel()
+		m.mu.Lock()
+		delete(m.active, id)
+		m.mu.Unlock()
+	}()
 	dir := filepath.Join(m.Root, id)
 	output := filepath.Join(dir, "output")
-	runErr := m.run(ctx, kind, filepath.Join(dir, "input"), output, dir, spec)
+	runErr := m.run(taskCtx, kind, filepath.Join(dir, "input"), output, dir, spec)
 	if runErr != nil {
 		code := "EXECUTOR_FAILED"
+		nextState := "failed"
 		var failure *OutputError
 		switch {
 		case errors.Is(runErr, ErrTimeout):
 			code = "TIMEOUT"
 		case errors.As(runErr, &failure):
 			code = failure.Code
-		case ctx.Err() != nil:
+		case taskCtx.Err() != nil:
 			code = "CANCELLED"
+			nextState = "cancelled"
 		}
-		_, _ = m.DB.Exec(context.WithoutCancel(ctx), "UPDATE go_executor_tasks SET state='failed',error_code=?,updated_at=? WHERE id=? AND state='running'", code, m.now(), id)
+		if _, dbErr := m.DB.Exec(context.WithoutCancel(ctx), "UPDATE go_executor_tasks SET state=?,error_code=?,updated_at=? WHERE id=? AND state='running'", nextState, code, m.now(), id); dbErr != nil {
+			slog.Error("failed to persist failed executor task state", "id", id, "kind", kind, "error", dbErr.Error())
+		}
 		return
 	}
-	_, _ = m.DB.Exec(context.WithoutCancel(ctx), "UPDATE go_executor_tasks SET state='accepted',output_path=?,updated_at=? WHERE id=? AND state='running'", output, m.now(), id)
+	if _, dbErr := m.DB.Exec(context.WithoutCancel(ctx), "UPDATE go_executor_tasks SET state='accepted',output_path=?,updated_at=? WHERE id=? AND state='running'", output, m.now(), id); dbErr != nil {
+		slog.Error("failed to persist accepted executor task state", "id", id, "kind", kind, "error", dbErr.Error())
+	}
 }
 
 func (m *Manager) run(ctx context.Context, kind, input, output, dir string, spec KindSpec) error {

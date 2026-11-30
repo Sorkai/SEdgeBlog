@@ -119,9 +119,12 @@ func (s *Service) Execute(ctx context.Context, v Request) (uploadtask.Result, er
 			return v.Checkpoint(ctx, &cp)
 		}
 	}
-	result, runErr := uploadtask.Execute(ctx, v.Plan, v.Source, s.Root, bridge{
+	allowPrivate := v.Plan.Storage != nil && v.Plan.Storage.Driver == "s3"
+	execCtx, execCancel := context.WithDeadline(ctx, v.Expires)
+	defer execCancel()
+	result, runErr := uploadtask.Execute(execCtx, v.Plan, v.Source, s.Root, bridge{
 		secrets:    v.Secrets,
-		client:     storage.HTTPClient(false, s.PrivateCIDRs),
+		client:     storage.HTTPClient(allowPrivate, s.PrivateCIDRs),
 		checkpoint: checkpoint,
 	})
 	if runErr == nil && result.Verified {

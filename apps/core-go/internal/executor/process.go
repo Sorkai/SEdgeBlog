@@ -95,17 +95,26 @@ func RunProcess(ctx context.Context, spec ProcessSpec) error {
 		return fmt.Errorf("executor start: %w", err)
 	}
 	decodeErr := writeOutput(stdout, spec.Output, spec.MaxOutputBytes)
+	if decodeErr != nil {
+		// Close stdout pipe immediately so a child blocked writing past the
+		// pipe buffer after an invalid header receives SIGPIPE instead of
+		// deadlocking Wait() until Timeout.
+		_ = stdout.Close()
+	}
 	waitErr := command.Wait()
 	if runCtx.Err() == context.DeadlineExceeded {
+		_ = os.Remove(spec.Output)
 		return ErrTimeout
 	}
 	if ctx.Err() != nil {
+		_ = os.Remove(spec.Output)
 		return ctx.Err()
 	}
 	// A child that failed before writing a header still knows why it failed.
 	// Prefer its own code over "output header invalid", which would hide the
 	// real reason from the admin page.
 	if waitErr != nil {
+		_ = os.Remove(spec.Output)
 		code := errorCode(stderr.Bytes())
 		if code == "" {
 			code = "EXECUTOR_FAILED"
@@ -120,7 +129,7 @@ func RunProcess(ctx context.Context, spec ProcessSpec) error {
 
 func writeOutput(stdout io.Reader, path string, limit int64) error {
 	reader := bufio.NewReaderSize(stdout, 65537)
-	line, err := reader.ReadBytes('\n')
+	line, err := reader.ReadSlice('\n')
 	if err != nil || len(line) > 65536 {
 		return errors.New("executor output header invalid")
 	}

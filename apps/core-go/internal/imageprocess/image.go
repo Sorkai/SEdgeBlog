@@ -19,7 +19,7 @@ import (
 	"github.com/davidbyttow/govips/v2/vips"
 )
 
-func ProcessorVersion() string { return "govips-2.18.0-vips-" + vips.Version + "-recipe-2" }
+func ProcessorVersion() string { return "govips-2.20.0-vips-" + vips.Version + "-recipe-2" }
 
 var startOnce sync.Once
 var startError error

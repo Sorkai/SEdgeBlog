@@ -32,6 +32,7 @@ func (m *Manager) runNode(ctx context.Context, kind, input, output string, spec 
 		"TMPDIR=" + work,
 		"NODE_ENV=production",
 		"ASTRO_TELEMETRY_DISABLED=1",
+		"NODE_OPTIONS=--max-old-space-size=512",
 		"SEDGE_EXECUTOR_WORK=" + work,
 	}
 	return RunProcess(ctx, ProcessSpec{
@@ -124,7 +125,7 @@ func ExtractInput(input, directory string, limits map[string]int64) (map[string]
 	}
 	defer func() { _ = source.Close() }()
 	reader := bufio.NewReaderSize(source, 65537)
-	line, err := reader.ReadBytes('\n')
+	line, err := reader.ReadSlice('\n')
 	if err != nil || len(line) > 65536 {
 		return nil, errors.New("executor input header invalid")
 	}

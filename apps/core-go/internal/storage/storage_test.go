@@ -422,3 +422,65 @@ func TestProbeCleanupReceiptRetryAndCredentialChange(t *testing.T) {
 		t.Fatal("stale credential evidence reused", e)
 	}
 }
+
+func TestWriteConflictUnwrapsToObjectMismatchAndNoSuchUploadRestarts(t *testing.T) {
+	var wrong *ObjectMismatch
+	conflict := &WriteConflict{ObjectMismatch{Message: "conflict"}}
+	if !errors.As(conflict, &wrong) {
+		t.Fatal("WriteConflict must unwrap to *ObjectMismatch")
+	}
+
+	c := Config{Bucket: "bucket", Endpoint: "https://objects.example", Prefix: "assets", PublicBaseURL: "https://img.example"}
+	identity := Identity("s3", c)
+	payload := []byte("restart-payload")
+	sum := sha256.Sum256(payload)
+	expected := Object{Owner: "o1", SHA256: hex.EncodeToString(sum[:]), Size: int64(len(payload)), MIME: "application/octet-stream"}
+	src := filepath.Join(t.TempDir(), "payload.bin")
+	if err := os.WriteFile(src, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	drv := &noSuchUploadDriver{}
+	ms := &ManagedStorage{Identity: identity, Prefix: "assets", PublicURL: c.PublicBaseURL, Driver: drv}
+	staleCP, _ := json.Marshal(Checkpoint{
+		Version: 1, Identity: identity, Key: "assets/file.bin",
+		SHA256: expected.SHA256, Size: expected.Size, UploadID: "expired-id", Parts: []Part{},
+	})
+	var saved []Checkpoint
+	if err := ms.Write(context.Background(), "assets/file.bin", src, expected, staleCP, func(cp Checkpoint) error {
+		saved = append(saved, cp)
+		return nil
+	}); err != nil {
+		t.Fatalf("Write failed to restart expired upload: %v", err)
+	}
+	if drv.initCalls != 1 || drv.completedID != "fresh-id" || len(saved) < 2 {
+		t.Fatalf("unexpected restart state: init=%d completedID=%q saved=%d", drv.initCalls, drv.completedID, len(saved))
+	}
+}
+
+type noSuchUploadDriver struct {
+	initCalls   int
+	completedID string
+}
+
+func (d *noSuchUploadDriver) Head(context.Context, string) (*Object, error) { return nil, nil }
+func (d *noSuchUploadDriver) Get(context.Context, string) (io.ReadCloser, error) {
+	return nil, errors.New("unused")
+}
+func (d *noSuchUploadDriver) Check(context.Context) error { return nil }
+func (d *noSuchUploadDriver) Initiate(context.Context, string, Object) (string, error) {
+	d.initCalls++
+	return "fresh-id", nil
+}
+func (d *noSuchUploadDriver) Part(_ context.Context, _, id string, _ int, _ io.ReadSeeker, _ int64) (string, error) {
+	if id == "expired-id" {
+		return "", errors.New("NoSuchUpload: expired")
+	}
+	return `"etag-1"`, nil
+}
+func (d *noSuchUploadDriver) Complete(_ context.Context, _, id string, _ []Part) error {
+	d.completedID = id
+	return nil
+}
+func (d *noSuchUploadDriver) Remove(context.Context, string) error        { return nil }
+func (d *noSuchUploadDriver) Abort(context.Context, string, string) error { return nil }

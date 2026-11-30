@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 )
 
 type ObjectMismatch struct{ Message string }
@@ -18,6 +19,9 @@ type ObjectMismatch struct{ Message string }
 func (e *ObjectMismatch) Error() string { return e.Message }
 
 type WriteConflict struct{ ObjectMismatch }
+
+func (e *WriteConflict) Unwrap() error { return &e.ObjectMismatch }
+
 type DeliveryError struct{ Message string }
 
 func (e *DeliveryError) Error() string { return e.Message }
@@ -81,8 +85,17 @@ func (m *ManagedStorage) guardKey(key string) error {
 	}
 	return nil
 }
+func withDefaultTimeout(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+	if _, hasDeadline := ctx.Deadline(); hasDeadline {
+		return ctx, func() {}
+	}
+	return context.WithTimeout(ctx, d)
+}
+
 func (m *ManagedStorage) Check(ctx context.Context) error {
-	e := m.Driver.Check(ctx)
+	cctx, cancel := withDefaultTimeout(ctx, 30*time.Second)
+	defer cancel()
+	e := m.Driver.Check(cctx)
 	if e == nil {
 		return nil
 	}
@@ -96,7 +109,9 @@ func (m *ManagedStorage) Inspect(ctx context.Context, key string, expected Objec
 	if e := m.guardKey(key); e != nil {
 		return false, e
 	}
-	head, e := m.Driver.Head(ctx, key)
+	hctx, hcancel := withDefaultTimeout(ctx, 30*time.Second)
+	head, e := m.Driver.Head(hctx, key)
+	hcancel()
 	if e != nil {
 		return false, errors.New("素材状态暂时无法核对")
 	}
@@ -106,7 +121,9 @@ func (m *ManagedStorage) Inspect(ctx context.Context, key string, expected Objec
 	if head.Owner != expected.Owner || head.SHA256 != expected.SHA256 || head.Size != expected.Size || strings.Split(head.MIME, ";")[0] != expected.MIME {
 		return false, mismatch("远端素材归属、大小或类型不一致，不能覆盖")
 	}
-	body, e := m.Driver.Get(ctx, key)
+	gctx, gcancel := withDefaultTimeout(ctx, 10*time.Minute)
+	defer gcancel()
+	body, e := m.Driver.Get(gctx, key)
 	if e != nil {
 		return false, errors.New("素材内容暂时无法核对")
 	}
@@ -170,12 +187,16 @@ func (m *ManagedStorage) Write(ctx context.Context, key, path string, expected O
 	if e = m.Check(ctx); e != nil {
 		return e
 	}
+	return m.writeWithCheckpoint(ctx, key, path, expected, c, save, true)
+}
+
+func (m *ManagedStorage) writeWithCheckpoint(ctx context.Context, key, path string, expected Object, c *Checkpoint, save func(Checkpoint) error, allowRestart bool) error {
+	resumed := c != nil
 	if c == nil {
-		id, e := m.Driver.Initiate(ctx, key, expected)
-		if e != nil {
-			return errors.New("素材传输未完成，请核对后重试")
-		}
-		if id == "" {
+		ictx, icancel := withDefaultTimeout(ctx, 30*time.Second)
+		id, e := m.Driver.Initiate(ictx, key, expected)
+		icancel()
+		if e != nil || id == "" {
 			return errors.New("素材传输未完成，请核对后重试")
 		}
 		c = &Checkpoint{1, m.Identity, key, expected.SHA256, expected.Size, id, []Part{}}
@@ -183,7 +204,7 @@ func (m *ManagedStorage) Write(ctx context.Context, key, path string, expected O
 			return e
 		}
 	} else {
-		if e = save(*c); e != nil {
+		if e := save(*c); e != nil {
 			return e
 		}
 	}
@@ -200,8 +221,16 @@ func (m *ManagedStorage) Write(ctx context.Context, key, path string, expected O
 		start := int64(i) * PartBytes
 		size := min(PartBytes, expected.Size-start)
 		body := io.NewSectionReader(f, start, size)
-		etag, e := m.Driver.Part(ctx, key, c.UploadID, i+1, body, size)
-		if e != nil || etag == "" {
+		pctx, pcancel := withDefaultTimeout(ctx, 5*time.Minute)
+		etag, e := m.Driver.Part(pctx, key, c.UploadID, i+1, body, size)
+		pcancel()
+		if e != nil {
+			if resumed && allowRestart && isNoSuchUpload(e) {
+				return m.writeWithCheckpoint(ctx, key, path, expected, nil, save, false)
+			}
+			return errors.New("素材传输未完成，请核对后重试")
+		}
+		if etag == "" {
 			return errors.New("素材传输未完成，请核对后重试")
 		}
 		c.Parts = append(c.Parts, Part{i + 1, etag})
@@ -209,10 +238,15 @@ func (m *ManagedStorage) Write(ctx context.Context, key, path string, expected O
 			return e
 		}
 	}
-	if e = m.Driver.Complete(ctx, key, c.UploadID, c.Parts); e != nil {
+	cctx, ccancel := withDefaultTimeout(ctx, 2*time.Minute)
+	e = m.Driver.Complete(cctx, key, c.UploadID, c.Parts)
+	ccancel()
+	if e != nil {
+		if resumed && allowRestart && isNoSuchUpload(e) {
+			return m.writeWithCheckpoint(ctx, key, path, expected, nil, save, false)
+		}
 		var wrong *ObjectMismatch
-		var conflict *WriteConflict
-		if errors.As(e, &wrong) || errors.As(e, &conflict) {
+		if errors.As(e, &wrong) {
 			return e
 		}
 		return errors.New("素材传输未完成，请核对后重试")
