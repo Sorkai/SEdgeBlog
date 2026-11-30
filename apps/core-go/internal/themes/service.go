@@ -86,11 +86,16 @@ func (s *Service) Ensure(ctx context.Context) error {
 			}
 			if row != nil {
 				pkg, e := s.ReadPackage(ctx, digest)
-				if e != nil {
+				if e == nil {
+					packages = append(packages, pkg)
+					continue
+				}
+				// After a database-only restore, the DB already references built-in
+				// digests while DataDir/themes/<digest> is absent; rematerialize it
+				// from BuiltinRoot instead of failing startup.
+				if _, statErr := os.Lstat(filepath.Join(s.Root, digest)); !os.IsNotExist(statErr) {
 					return e
 				}
-				packages = append(packages, pkg)
-				continue
 			}
 			builtin, e := database.NewID()
 			if e != nil {

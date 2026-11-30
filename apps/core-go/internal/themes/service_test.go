@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/apierr"
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/database"
+	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/executor"
 )
 
 func themeFixture(t *testing.T) *Service {
@@ -302,5 +304,74 @@ func TestOnlineUpdateConfigRejectsChangedSourceAndPreservesPublishing(t *testing
 	after, e := s.Publishing(ctx)
 	if e != nil || !same(before, after) {
 		t.Fatal("config migration changed published theme", e)
+	}
+}
+
+func TestEnsureRematerializesMissingBuiltinThemesAfterDBRestore(t *testing.T) {
+	root := t.TempDir()
+	db, e := database.Open(filepath.Join(root, "site.sqlite"), database.Options{})
+	if e != nil {
+		t.Fatal(e)
+	}
+	t.Cleanup(func() { db.Close() })
+	codeRoot, e := filepath.Abs(filepath.Join("../../../.."))
+	if e != nil {
+		t.Fatal(e)
+	}
+	nodePath, e := exec.LookPath("node")
+	if e != nil {
+		t.Skip("node binary not found")
+	}
+	cmd := exec.Command(nodePath, "--import", "tsx", filepath.Join(codeRoot, "tools", "print-runtime-digest.ts"))
+	cmd.Dir = codeRoot
+	out, e := cmd.Output()
+	if e != nil {
+		t.Fatalf("failed to compute runtime digest: %v", e)
+	}
+	runtimeDigest := strings.TrimSpace(string(out))
+	if len(runtimeDigest) != 64 {
+		t.Fatalf("unexpected runtime digest: %q", runtimeDigest)
+	}
+	execMgr := executor.New(db, executor.Options{
+		Root:     filepath.Join(root, "executor-tasks"),
+		Node:     nodePath,
+		CodeRoot: codeRoot,
+		WorkRoot: filepath.Join(root, "tmp"),
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if e = execMgr.Initialize(ctx); e != nil {
+		t.Fatal(e)
+	}
+	go execMgr.Run(ctx)
+
+	s := &Service{
+		DB:            db,
+		Root:          filepath.Join(root, "themes"),
+		BuiltinRoot:   filepath.Join(codeRoot, "themes"),
+		RuntimeDigest: runtimeDigest,
+		DataDir:       root,
+		Executors:     execMgr,
+	}
+	if e = s.Ensure(ctx); e != nil {
+		t.Fatalf("initial Ensure failed: %v", e)
+	}
+	// Simulate database-only restore: delete materialized theme directories while keeping DB rows.
+	if e = os.RemoveAll(s.Root); e != nil {
+		t.Fatal(e)
+	}
+	s2 := &Service{
+		DB:            db,
+		Root:          s.Root,
+		BuiltinRoot:   s.BuiltinRoot,
+		RuntimeDigest: s.RuntimeDigest,
+		DataDir:       root,
+		Executors:     execMgr,
+	}
+	if e = s2.Ensure(ctx); e != nil {
+		t.Fatalf("Ensure after DB-only restore failed: %v", e)
+	}
+	if _, e = s2.Publishing(ctx); e != nil {
+		t.Fatalf("Publishing after rematerialization failed: %v", e)
 	}
 }

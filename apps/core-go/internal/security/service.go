@@ -95,18 +95,30 @@ func failure(status int, code, message string) error {
 func validation(path, message string) error {
 	return &APIError{Status: 400, Code: "VALIDATION", Message: "请检查输入内容", Details: []any{map[string]any{"path": []string{path}, "message": message}}}
 }
+type publicError interface {
+	error
+	HTTPStatus() int
+	ErrorCode() string
+	ErrorDetails() any
+}
+
 func WriteError(w http.ResponseWriter, err error) {
+	status, code, message := 500, "INTERNAL", "操作未完成，请稍后重试"
+	var details any
 	var e *APIError
-	if !errors.As(err, &e) {
-		e = &APIError{Status: 500, Code: "INTERNAL", Message: "操作未完成，请稍后重试"}
+	var public publicError
+	if errors.As(err, &e) {
+		status, code, message, details = e.Status, e.Code, e.Message, e.Details
+	} else if errors.As(err, &public) {
+		status, code, message, details = public.HTTPStatus(), public.ErrorCode(), public.Error(), public.ErrorDetails()
 	}
-	body := map[string]any{"code": e.Code, "message": e.Message}
-	if e.Details != nil {
-		body["details"] = e.Details
+	body := map[string]any{"code": code, "message": message}
+	if details != nil {
+		body["details"] = details
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(e.Status)
+	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]any{"error": body})
 }
 

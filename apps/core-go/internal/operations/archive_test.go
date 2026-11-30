@@ -98,6 +98,57 @@ func TestSimpleBackup(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+func TestFullBackupUsesContainerCodeTreeWithoutHostOnlyFiles(t *testing.T) {
+	s, _ := fixture(t)
+	ctx := context.Background()
+	codeRoot := s.Options.CodeRoot
+	for _, dir := range []string{"apps/site", "packages/contracts", "packages/render", "packages/theme-sdk", "packages/theme-tools", "themes"} {
+		p := filepath.Join(codeRoot, filepath.FromSlash(dir), "placeholder.txt")
+		if e := os.MkdirAll(filepath.Dir(p), 0700); e != nil {
+			t.Fatal(e)
+		}
+		if e := os.WriteFile(p, []byte("ok"), 0600); e != nil {
+			t.Fatal(e)
+		}
+	}
+	for _, file := range []string{"tsconfig.json", "tools/theme-runner-entry.ts", "tools/executor-entry.ts", "tools/executor-io.ts", "tools/print-runtime-digest.ts", "tools/runtime-digest.txt", "tools/release.json"} {
+		p := filepath.Join(codeRoot, filepath.FromSlash(file))
+		if e := os.MkdirAll(filepath.Dir(p), 0700); e != nil {
+			t.Fatal(e)
+		}
+		if e := os.WriteFile(p, []byte("ok"), 0600); e != nil {
+			t.Fatal(e)
+		}
+	}
+	// Mark themes present in DB while omitting apps/core-go, deploy/go, Dockerfile.* and packages/publisher.
+	if _, e := s.DB.Exec(ctx, "INSERT INTO themes(package_digest,theme_id,version,manifest,settings_schema,installed_at,builtin,trusted_by) VALUES(?,?,?,?,?,?,1,'bundled')", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "sedge.paper", "1.0.0", "{}", "{}", database.Now()); e != nil {
+		t.Fatal(e)
+	}
+	themeDir := filepath.Join(s.Options.DataDir, "themes", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+	if e := os.MkdirAll(themeDir, 0700); e != nil {
+		t.Fatal(e)
+	}
+	s.Options.ThemeFiles = func(context.Context, *database.Store) ([]BackupFile, error) { return nil, nil }
+	s.Options.VerifyThemes = func(context.Context, *database.Store, string) error { return nil }
+	if _, e := s.CreateFullBackup(ctx, nil); e != nil {
+		t.Fatalf("CreateFullBackup failed on container code layout: %v", e)
+	}
+}
+func TestCreateBackupCleansUpOnSnapshotFailure(t *testing.T) {
+	s, _ := fixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, e := s.CreateBackup(ctx); e == nil {
+		t.Fatal("expected cancelled backup to fail")
+	}
+	entries, e := os.ReadDir(filepath.Join(s.Options.DataDir, "backups"))
+	if e != nil && !os.IsNotExist(e) {
+		t.Fatal(e)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("backup failure leaked files: %v", entries)
+	}
+}
 func TestArchiveRejectsSpecialPathsAndLinks(t *testing.T) {
 	for _, name := range []string{"../escape", "/absolute", "a/../../escape", "a\\b"} {
 		t.Run(name, func(t *testing.T) {

@@ -188,3 +188,20 @@ func TestSubscriptionFormsAcceptOnlyMatchingOriginAndConsumeTokens(t *testing.T)
 		t.Fatal("subscription exception escaped its route", w.Code, w.Body.String())
 	}
 }
+
+func TestBackupDownloadPreservesClientErrorStatusCodes(t *testing.T) {
+	app, token, _ := themeHTTPFixture(t)
+	for _, tc := range []struct {
+		id     string
+		status int
+		code   string
+	}{
+		{id: "invalid.id", status: 400, code: "INVALID_ID"},
+		{id: "00000000-0000-0000-0000-000000000000", status: 404, code: "NOT_FOUND"},
+	} {
+		w := themeCall(app, token, "", "GET", "/api/admin/backups/"+tc.id, nil)
+		if w.Code != tc.status || !strings.Contains(w.Body.String(), tc.code) {
+			t.Fatalf("GET /api/admin/backups/%s: got %d %s, want %d %s", tc.id, w.Code, w.Body.String(), tc.status, tc.code)
+		}
+	}
+}

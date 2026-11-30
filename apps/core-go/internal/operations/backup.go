@@ -26,16 +26,18 @@ func (s *Service) CreateBackup(ctx context.Context) (map[string]any, error) {
 	if e = os.MkdirAll(filepath.Dir(path), 0700); e != nil {
 		return nil, e
 	}
-	if e = snapshotDatabase(ctx, s.DB, path, func() bool { return true }); e != nil {
-		return nil, e
-	}
 	complete := false
 	defer func() {
 		if !complete {
 			os.Remove(path)
 			os.Remove(path + ".json")
+			os.Remove(path + "-wal")
+			os.Remove(path + "-shm")
 		}
 	}()
+	if e = snapshotDatabase(ctx, s.DB, path, func() bool { return true }); e != nil {
+		return nil, e
+	}
 	snapshot, e := database.Open(path, database.Options{})
 	if e != nil {
 		return nil, e

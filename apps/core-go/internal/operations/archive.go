@@ -330,11 +330,15 @@ func (s *Service) copyCode(ctx context.Context, snapshot *database.Store, destin
 	}
 	names := []string{"package.json", "package-lock.json"}
 	if hasThemes {
-		// Every entry must exist in the repository: copyTree fails closed on a
-		// missing path so a stale list surfaces here instead of producing a
-		// backup that quietly lost the renderer. Update this list whenever a
-		// build input is added or removed.
-		names = append(names, "tsconfig.json", "apps/admin/package.json", "apps/site", "apps/core-go", "packages/contracts", "packages/render", "packages/theme-sdk", "packages/theme-tools", "packages/publisher", "themes", "deploy/go", "tools/theme-runner-entry.ts", "tools/theme-runner.ts", "tools/executor-entry.ts", "tools/executor-io.ts", "tools/print-runtime-digest.ts", "Dockerfile.core", "Dockerfile.updater")
+		// Every entry must exist in both the repository and the core runtime image:
+		// copyTree fails closed on a missing path so a stale list surfaces here
+		// instead of producing a backup that quietly lost the renderer.
+		names = append(names, "tsconfig.json", "apps/site", "packages/contracts", "packages/render", "packages/theme-sdk", "packages/theme-tools", "themes", "tools/theme-runner-entry.ts", "tools/executor-entry.ts", "tools/executor-io.ts", "tools/print-runtime-digest.ts")
+		for _, optional := range []string{"tools/runtime-digest.txt", "tools/release.json"} {
+			if _, statErr := os.Lstat(filepath.Join(root, filepath.FromSlash(optional))); statErr == nil {
+				names = append(names, optional)
+			}
+		}
 	}
 	exclude := map[string]bool{"node_modules": true, "dist": true, ".astro": true, ".local": true, ".sedge": true, ".sedge-toolchain": true, "bin": true, ".DS_Store": true}
 	for _, name := range names {
