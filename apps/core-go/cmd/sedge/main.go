@@ -66,6 +66,9 @@ func run() error {
 	if command == "console-token" {
 		return consoleTokenCommand(args, os.Stdout)
 	}
+	if command == "recover-account" {
+		return recoverAccountCommand(args, os.Stdout)
+	}
 	subcommand := ""
 	if command == "content" {
 		if len(args) == 0 || strings.HasPrefix(args[0], "-") {

@@ -13,7 +13,10 @@
 密钥环使用 AES-256-GCM，AAD 绑定账号、用途和 key ID；待确认登记与已启用配置使用不同用途。更换密钥时先保留旧 key、添加新 key 并切换 `active`，再执行：
 
 ```sh
-npx tsx tools/recover-account.ts --database /path/to/blog.sqlite --owner OWNER --local-owner-access --rotate-encryption
+# Docker 部署（在编排目录执行，需先停止 core 以释放数据库写锁）：
+docker compose -p sedgeblog-go run --rm -T --no-deps core recover-account \
+  --db=/data/blog.sqlite --owner OWNER --local-owner-access --rotate-encryption
+# 本机源码运行时也可用：./sedge recover-account --db /path/to/blog.sqlite --owner OWNER --local-owner-access --rotate-encryption
 ```
 
 命令不会输出密钥。确认全部配置完成重新加密及独立密钥备份后，再安排移除不再需要的旧 key。旧数据库备份仍需对应旧 key 才能读取其中的身份验证器配置。
@@ -23,16 +26,19 @@ npx tsx tools/recover-account.ts --database /path/to/blog.sqlite --owner OWNER -
 仅在拥有服务器本地所有者访问权限时运行。常规 `reset-password` 仅更换密码，不移除动态口令或通行密钥。
 
 ```sh
-npx tsx tools/recover-account.ts --database /path/to/blog.sqlite --owner OWNER --local-owner-access --remove totp
-npx tsx tools/recover-account.ts --database /path/to/blog.sqlite --owner OWNER --local-owner-access --remove passkeys --remove recovery-codes
+docker compose -p sedgeblog-go run --rm -T --no-deps core recover-account \
+  --db=/data/blog.sqlite --owner OWNER --local-owner-access --remove totp
+docker compose -p sedgeblog-go run --rm -T --no-deps core recover-account \
+  --db=/data/blog.sqlite --owner OWNER --local-owner-access --remove passkeys --remove recovery-codes
 ```
 
 默认恢复 `--owner` 指定的所有者自身。为其他成员恢复时，另传 `--account USERNAME`；所有者身份参数仍必须指向有效所有者。须明确账号和移除因素；命令递增账号安全版本、撤销其会话和挑战并保留安全事件。移除动态口令时对应恢复码一并失效。不要在核心仍使用同一数据目录进行其他维护或恢复文件替换时执行。
 
-数据库或完整备份恢复后，登录进入本地检查状态。旧会话、挑战、恢复码和未发安全邮件作废；已加密的动态口令与通行密钥公钥保留。先核对恢复来源、密钥环、站点所有者和要保留的登录方式，再运行：
+数据库或完整备份恢复后，登录进入本地检查状态。旧会话、挑战、恢复码和未发安全邮件作废；已加密的动态口令与通行密钥公钥保留。先核对恢复来源、密钥环、站点所有者和要保留的登录方式，再在重启 `core` 前运行：
 
 ```sh
-npx tsx tools/recover-account.ts --database /path/to/restored/blog.sqlite --owner OWNER --local-owner-access --confirm-restore
+docker compose -p sedgeblog-go run --rm -T --no-deps core recover-account \
+  --db=/data/blog.sqlite --owner OWNER --local-owner-access --confirm-restore
 ```
 
 恢复检查完成前，持久 worker、扩展任务和备份调度均不启动。恢复时取消旧发布构建和素材处理任务，阻止尚未开始的部署，撤销审核授权及服务刷新来源；正在上传或核对的部署保留待核对状态。完成离线确认不会自动恢复这些旧任务，需要在工作台重新确认发布或创建新任务。

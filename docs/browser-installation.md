@@ -147,7 +147,15 @@ sudo docker compose run --rm -T --no-deps core restore \
   --source=/data/backups/<备份文件> --destination=/data/restore-check
 ```
 
-核对恢复结果后再替换 `data/` 内容。完整判定标准见 [静态发布与恢复](deployment.md) 和 [日常运维](operations.md)。
+核对恢复结果并替换活动 `data/` 后，恢复默认开启安全锁（`SECURITY_RESTORE_CHECK`）。重新启动 `core` 前，须由站点所有者完成离线恢复确认以解锁登录：
+
+```sh
+sudo docker compose run --rm -T --no-deps core recover-account \
+  --db=/data/blog.sqlite --owner admin --local-owner-access --confirm-restore
+sudo docker compose up -d core
+```
+
+完整判定标准见 [静态发布与恢复](deployment.md)、[日常运维](operations.md) 与 [账号安全运维](security-operations.md)。
 
 ## 9. 本机非容器运行
 

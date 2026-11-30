@@ -90,6 +90,42 @@ func TestCLILocalSetupBackupExportAndIsolatedRestore(t *testing.T) {
 		t.Fatal("existing export overwritten")
 	}
 }
+
+func TestCLIRecoverAccountUnlocksRestoredDatabase(t *testing.T) {
+	root := t.TempDir()
+	db := filepath.Join(root, "source", "blog.sqlite")
+	password := filepath.Join(root, "password")
+	if e := os.WriteFile(password, []byte("synthetic local CLI password 12345"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	if out, e := cli(t, "setup", "--db", db, "--username", "owner", "--password-file", password); e != nil {
+		t.Fatalf("setup %s %v", out, e)
+	}
+	out, e := cli(t, "backup", "--db", db)
+	if e != nil {
+		t.Fatalf("backup %s %v", out, e)
+	}
+	var result struct{ ID string }
+	if e = json.Unmarshal(out, &result); e != nil || result.ID == "" {
+		t.Fatalf("backup receipt %s %v", out, e)
+	}
+	backup := filepath.Join(root, "source", "backups", result.ID+".sqlite")
+	restored := filepath.Join(root, "restored", "blog.sqlite")
+	if out, e = cli(t, "restore", "--source", backup, "--destination", restored); e != nil {
+		t.Fatalf("restore %s %v", out, e)
+	}
+	if _, e = cli(t, "recover-account", "--db", restored, "--owner", "owner", "--confirm-restore"); e == nil {
+		t.Fatal("recover-account succeeded without --local-owner-access")
+	}
+	recOut, e := cli(t, "recover-account", "--db", restored, "--owner", "owner", "--local-owner-access", "--confirm-restore")
+	if e != nil {
+		t.Fatalf("recover-account failed: %s %v", recOut, e)
+	}
+	var parsed map[string]any
+	if e = json.Unmarshal(recOut, &parsed); e != nil || parsed["restoreConfirmed"] != true {
+		t.Fatalf("unexpected recover-account output: %s %v", recOut, e)
+	}
+}
 func TestCLIDryRunNeverCreatesDatabase(t *testing.T) {
 	root := t.TempDir()
 	inventory := filepath.Join(root, "inventory.json")
