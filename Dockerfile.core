@@ -104,6 +104,16 @@ RUN if [ "$APT_MIRROR" != "deb.debian.org" ]; then \
     fi; \
     apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates libvips42 ffmpeg && rm -rf /var/lib/apt/lists/* && \
+    # ffmpeg's dependency chain pulls Mesa (libgl1-mesa-dri plus libllvm15) for
+    # OpenGL software rendering, about 129 MiB on arm64. Nothing in this image
+    # renders: ffprobe only reads container metadata and libvips does its own
+    # image work, so neither loads them. Measured with ldd: the closures of
+    # ffprobe, node and libvips exclude dri/ and libLLVM, and ffprobe output on
+    # mp4/webm/mp3 stays byte-identical after removal with zero missing libs.
+    # apt cannot purge them because ffmpeg depends on libavdevice59 -> libgl1,
+    # so the files are removed directly and the loader cache rebuilt. libicu72
+    # stays: both ffprobe and libvips link it.
+    rm -rf /usr/lib/*/dri /usr/lib/*/libLLVM-*.so* && ldconfig && \
     mkdir -p /data /storage-secrets /app && chown 1000:1000 /data /storage-secrets
 COPY --from=core-build /out/sedge /usr/local/bin/sedge
 COPY --from=core-build /out/sedge-image /usr/local/bin/sedge-image
