@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/updater"
@@ -29,7 +30,13 @@ func Serve(ctx context.Context, engine *Engine, socket string) error {
 		}
 		_ = os.Remove(socket)
 	}
+	// net.Listen creates the socket file with 0777&^umask and the 0600 chmod
+	// below only runs afterwards, so a permissive container umask would leave a
+	// window where any local user could connect. Narrow the umask for the
+	// create itself; the sidecar writes nothing else that needs a wider mode.
+	previous := syscall.Umask(0077)
 	listener, err := net.Listen("unix", socket)
+	syscall.Umask(previous)
 	if err != nil {
 		return err
 	}

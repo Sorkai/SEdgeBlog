@@ -89,11 +89,41 @@ func (e *Engine) Recover(ctx context.Context) {
 				e.rollback(ctx, state.Run.ID, raw, state.Recovery.OldImageRef, state.Recovery.OldImageID, state.Recovery.EnvBackupPath, "更新边车重启，未检测到新版本健康就绪，已自动回滚")
 				return
 			} else {
-				slog.Warn("failed to read persisted .env.bak for crash recovery", "error", readErr.Error())
+				// The .env was already rewritten to the new image, so this run
+				// cannot be rolled back automatically. Cleanup would drop the
+				// recovery record and hide the problem behind a generic message,
+				// leaving the site on the new image with no hint that a manual
+				// restore is required. Keep the recovery record and say so.
+				slog.Error("failed to read persisted .env.bak for crash recovery; manual restore required",
+					"error", readErr.Error(), "envBackup", state.Recovery.EnvBackupPath)
+				e.markManualRecoveryRequired(state)
+				return
 			}
 		}
 	}
 	e.Store.Cleanup()
+}
+
+// markManualRecoveryRequired records an interrupted update that could not be
+// rolled back automatically. The run becomes terminal so the UI stops waiting,
+// but the recovery record survives so the operator keeps the old image and the
+// .env.bak path needed to restore by hand.
+func (e *Engine) markManualRecoveryRequired(state State) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	current, err := e.Store.Load()
+	if err != nil || current.Run == nil || current.Run.ID != state.Run.ID {
+		return
+	}
+	current.Run.State = updater.StateFailed
+	current.Run.FinishedAt = updater.Now()
+	current.Run.Message = "自动回滚失败，需要人工恢复：把 " + state.Recovery.EnvBackupPath +
+		" 覆盖回 compose/.env 后，执行 docker compose up -d core，并核对镜像为 " + state.Recovery.OldImageRef
+	// Recovery stays non-nil on purpose: it carries OldImageRef/OldImageID and
+	// the backup path that the operator needs.
+	if saveErr := e.Store.Save(current); saveErr != nil {
+		slog.Error("failed to persist manual recovery state", "error", saveErr.Error())
+	}
 }
 
 func (e *Engine) Status(ctx context.Context) (updater.Status, error) {
@@ -165,6 +195,14 @@ func (e *Engine) Apply(ctx context.Context, tag string) (updater.Run, error) {
 	from := e.envTag()
 	if health := e.healthVersion(ctx); health != "" {
 		from = health
+	}
+	// The socket is reachable by anything running as the container user, so a
+	// compromised core could otherwise drive this sidecar — the only container
+	// holding the Docker socket — to reinstall an older published tag and bring
+	// back a fixed vulnerability. The HTTP side already requires owner plus
+	// step-up; this keeps the socket side from moving backwards.
+	if from != "" && updater.CompareTags(tag, from) < 0 {
+		return updater.Run{}, &updater.Error{Code: "DOWNGRADE_REJECTED", Message: "不允许降级到低于当前运行版本的标签"}
 	}
 	run := &updater.Run{
 		ID:        newRunID(),

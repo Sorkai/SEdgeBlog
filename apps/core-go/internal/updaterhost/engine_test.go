@@ -2,6 +2,7 @@ package updaterhost
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -237,5 +238,49 @@ func TestEngineRollbackFailureIncludesBackupPathAndRejectsDevVersion(t *testing.
 	}
 	if !strings.Contains(status.Run.Message, "/data/backups/pre-update.sqlite") {
 		t.Fatalf("failed rollback message missing backup path: %q", status.Run.Message)
+	}
+}
+
+// A socket peer must not be able to reinstall an older published tag: the
+// sidecar is the only container holding the Docker socket, so moving core
+// backwards would bring a fixed vulnerability back.
+func TestEngineApplyRejectsDowngrade(t *testing.T) {
+	stateDir := t.TempDir()
+	composeDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(composeDir, ".env"), []byte("SEDGE_CORE_IMAGE=repo/core:v1.5.0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Health reports nothing, so the running version comes from .env.
+	health := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer health.Close()
+
+	eng, err := NewEngine(Options{
+		StateDir:       stateDir,
+		ComposeDir:     composeDir,
+		ComposeFile:    "missing-compose.yml",
+		ComposeProject: "sedgeblog-go",
+		Repository:     "docker.cnb.cool/sorkai/sedgeblog/sedge-core",
+		HealthURL:      health.URL + "/health",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := eng.Apply(context.Background(), "v1.4.0"); err == nil {
+		t.Fatal("expected a downgrade to be rejected")
+	} else {
+		var failure *updater.Error
+		if !errors.As(err, &failure) || failure.Code != "DOWNGRADE_REJECTED" {
+			t.Fatalf("expected DOWNGRADE_REJECTED, got %v", err)
+		}
+	}
+	// Nothing may have been started.
+	status, err := eng.Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.Run != nil && !status.Run.Terminal() {
+		t.Fatalf("a rejected downgrade must not start a run, got %+v", status.Run)
 	}
 }
