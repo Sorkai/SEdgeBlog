@@ -18,16 +18,16 @@ import (
 )
 
 type Service struct {
-	CandidateCheck  func(context.Context, string) error
-	DB              *database.Store
-	Publishing      *publishing.Service
-	Builder         *build.Service
-	Uploads         *uploads.Service
-	DataDir         string
-	Targets         func(context.Context) ([]providers.Target, error)
-	Client          providers.Client
-	Capacity        func(context.Context, string, []providers.Target, func() bool) (bool, error)
-	Preflight       func(context.Context, cryptox.OrderedObject, []providers.Target) error
+	CandidateCheck func(context.Context, string) error
+	DB             *database.Store
+	Publishing     *publishing.Service
+	Builder        *build.Service
+	Uploads        *uploads.Service
+	DataDir        string
+	Targets        func(context.Context) ([]providers.Target, error)
+	Client         providers.Client
+	Capacity       func(context.Context, string, []providers.Target, func() bool) (bool, error)
+	Preflight      func(context.Context, cryptox.OrderedObject, []providers.Target) error
 	// Build overrides are confined to isolated integration fixtures; production uses Builder.
 	Build func(context.Context, cryptox.OrderedObject, string) (*build.Artifact, error)
 	// AfterReleaseSucceeded fires when every target of a release has deployed.
@@ -179,4 +179,3 @@ func contains(values []string, key string) bool {
 func unavailable() error {
 	return apierr.New(409, "PUBLISH_RECONFIRM", "发布授权或任务归属已改变，请重新确认发布")
 }
-

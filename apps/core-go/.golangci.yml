@@ -1,0 +1,23 @@
+# Go 静态检查配置。两点必须记住：
+#
+# 1. golangci-lint 默认 max-issues-per-linter=50 与 max-same-issues=3，会静默
+#    截断结果。上一轮上线前审计记录的「78 条遗留」就是这么来的——真实数量是
+#    472 条（errcheck 431 + staticcheck 36 + ineffassign 5）。下面两项显式归零，
+#    任何人重跑都必须看到完整清单。
+# 2. 规则集刻意保持窄：只开默认 linter 集，不引入额外风格类 linter，避免把
+#    与正确性无关的噪音塞进同一份报告。
+version: '2'
+
+run:
+  timeout: 10m
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+linters:
+  default: standard
+
+formatters:
+  enable:
+    - gofmt

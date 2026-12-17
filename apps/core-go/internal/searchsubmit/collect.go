@@ -48,8 +48,8 @@ func CollectURLs(current, previous string) (urls []string, siteURL string, trunc
 		var before bundleShape
 		if err = json.Unmarshal([]byte(previous), &before); err != nil {
 			// A previous bundle we cannot read is treated as empty: pushing a few
-			// extra URLs is harmless, skipping a changed one is not.
-			previous = ""
+			// extra URLs is harmless, skipping a changed one is not. `seen` is
+			// already empty here, so nothing else needs resetting.
 		} else {
 			for _, content := range before.Contents {
 				seen[content.ID] = content

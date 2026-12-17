@@ -50,9 +50,12 @@ func (s *Service) alert(ctx context.Context, source string, active bool, kind, t
 		return e
 	}
 	if prior == nil {
-		alertID, e := database.NewID()
-		if e != nil {
-			return e
+		// A separate name: `:=` here would declare an inner e shadowing the
+		// outer one, so the INSERT error below would be assigned to a variable
+		// nobody reads and a failed alert insert would return nil.
+		alertID, idErr := database.NewID()
+		if idErr != nil {
+			return idErr
 		}
 		_, e = s.DB.Exec(ctx, "INSERT INTO ops_alerts VALUES(?,?,?,'warning','open',?,?,?,?,NULL,NULL,1)", alertID, source, kind, title, message, stamp, stamp)
 	} else {

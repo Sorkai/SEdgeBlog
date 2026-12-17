@@ -121,14 +121,14 @@ func uploadPDF(t *testing.T, s *Service, p *security.Principal, data []byte) map
 	op := database.MustID()
 	h := sha256.Sum256(data)
 	input := map[string]any{"operationId": op, "name": "test.pdf", "mime": "application/pdf", "size": len(data), "sha256": hex.EncodeToString(h[:])}
-	receipt, e := s.CreateUpload(ctx, p, input)
+	_, e := s.CreateUpload(ctx, p, input)
 	if e != nil {
 		t.Fatal(e)
 	}
 	if _, e = s.ReceivePart(ctx, p, op, 0, hex.EncodeToString(h[:]), io.NopCloser(bytes.NewReader(data))); e != nil {
 		t.Fatal(e)
 	}
-	receipt, e = s.CompleteUpload(ctx, p, op)
+	receipt, e := s.CompleteUpload(ctx, p, op)
 	if e != nil {
 		t.Fatal(e)
 	}

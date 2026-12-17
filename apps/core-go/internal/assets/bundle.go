@@ -233,7 +233,7 @@ func orderedMedia(value any) any {
 		}
 		return out
 	case map[string]any:
-		order := []string{}
+		var order []string
 		if _, ok := v["schemaVersion"]; ok {
 			order = []string{"schemaVersion", "images", "attachments"}
 		} else if _, ok := v["sourcePath"]; ok {

@@ -95,6 +95,7 @@ func failure(status int, code, message string) error {
 func validation(path, message string) error {
 	return &APIError{Status: 400, Code: "VALIDATION", Message: "请检查输入内容", Details: []any{map[string]any{"path": []string{path}, "message": message}}}
 }
+
 type publicError interface {
 	error
 	HTTPStatus() int

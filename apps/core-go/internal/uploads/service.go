@@ -51,7 +51,7 @@ type bridge struct {
 }
 
 func (b bridge) Credentials(context.Context) (uploadtask.Secrets, error) { return b.secrets, nil }
-func (b bridge) HTTPClient() *http.Client                               { return b.client }
+func (b bridge) HTTPClient() *http.Client                                { return b.client }
 func (b bridge) Checkpoint(ctx context.Context, cp uploadtask.BridgeCheckpoint) error {
 	if b.checkpoint == nil {
 		return nil

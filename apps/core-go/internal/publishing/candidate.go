@@ -22,10 +22,10 @@ import (
 // CandidateService prepares a frozen artifact without making it deployable.
 // Deployment joins the existing release worker only after a matching approval.
 type CandidateService struct {
-	Publishing      *Service
-	Builder         *build.Service
-	DataDir         string
-	Targets         func(context.Context) ([]providers.Target, error)
+	Publishing *Service
+	Builder    *build.Service
+	DataDir    string
+	Targets    func(context.Context) ([]providers.Target, error)
 	// CapacityFingerprint checks the actual artifact and returns a stable digest of
 	// the applicable policy/reports. It must reject blocked reports, not persist
 	// release rows or perform cloud writes.

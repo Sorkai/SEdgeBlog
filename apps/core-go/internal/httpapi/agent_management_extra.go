@@ -139,10 +139,9 @@ func (a *App) agentThemePublishFingerprint(ctx context.Context, p *security.Prin
 	if e != nil {
 		return nil, e
 	}
-	before := map[string]any{}
 	var snapshot map[string]any
 	_ = json.Unmarshal([]byte(state.String("published_snapshot")), &snapshot)
-	before = agentPick(snapshot, "packageDigest", "configRevision", "selectionRevision")
+	before := agentPick(snapshot, "packageDigest", "configRevision", "selectionRevision")
 	agentBefore(m, "发布已预览的外观与冻结内容", agentapi.Change{Label: "已发布外观", Before: before, After: map[string]any{"packageDigest": r["package_digest"], "configRevision": r["config_revision"]}}, agentapi.Change{Label: "发布位置", Before: nil, After: targets}, agentapi.Change{Label: "冻结内容修订", Before: nil, After: bundle.Contents}, agentapi.Change{Label: "外观预览", Before: nil, After: "/admin/ai?preview=" + r.String("id")})
 	return map[string]any{"preview": r, "selection": state, "targets": bindings}, nil
 }
