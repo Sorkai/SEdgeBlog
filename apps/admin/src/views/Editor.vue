@@ -36,6 +36,7 @@ import {
   discoverRecoveries,
   type RecoveryCandidate,
   documentInstance,
+  createLiveRegistry,
   prunableCopies,
   metadataLabel,
   revisionDifference,
@@ -488,6 +489,9 @@ let autosaveTimer: ReturnType<typeof setTimeout> | undefined;
 // another same-origin page, so an id read from storage would let two live pages
 // write, overwrite, or delete the same recovery copy.
 const instanceId = documentInstance();
+// Answers "which documents are still open" so a copy whose writer is gone —
+// including this page's own copy after a reload — can be discarded.
+const liveRegistry = createLiveRegistry(instanceId);
 const draftId = () => `${props.id || `new-${props.kind}`}:${instanceId}`;
 const contentId = () => props.id || `new-${props.kind}`;
 function persistRecovery() {
@@ -618,23 +622,32 @@ async function restoreRecovery() {
   persistRecovery();
   scheduleAutosave();
 }
-// Discarding removes only the copy this page selected and only when it owns
-// it. A copy another live page is still writing stays untouched.
-function discardRecovery() {
+// Discarding removes only the copy this page selected, and only when no live
+// page is still writing it. A copy another live page owns stays untouched; a
+// copy whose writer is gone — this page's own copy after a reload included —
+// can be removed, because nothing would ever discard it otherwise.
+async function discardRecovery() {
   const selected = recoveryChoices.value.find(
     (item) => item.key === selectedRecoveryKey.value,
   );
-  recovery.value = null;
+  if (!selected) return;
+  const producer = selected.draft.producerId;
+  let orphan = false;
+  if (!selected.ownDocument && producer)
+    orphan = !(await liveRegistry.liveIds()).has(producer);
   try {
-    if (selected?.ownDocument) {
+    if (selected.ownDocument || orphan) {
       localStorage.removeItem(selected.key);
+      recovery.value = null;
       recoveryChoices.value = recoveryChoices.value.filter(
         (item) => item.key !== selected.key,
       );
       selectedRecoveryKey.value = '';
-    } else
+    } else {
+      recovery.value = null;
       recoveryNotice.value =
-        '这份副本属于另一个页面，无法从这里删除；请在写入它的页面丢弃。';
+        '这份副本属于另一个仍在编辑的页面，无法从这里删除；请在写入它的页面丢弃。';
+    }
   } catch {
     recoveryWarning.value = '无法移除恢复副本。';
   }
@@ -876,21 +889,19 @@ async function load() {
   createUnknown.value = false;
   aiJob.value = null;
   clearTimeout(aiTimer);
-  void api<PluginState[]>('/admin/writing/plugins')
-    .then((value) => {
-      if (version === loadVersion) plugins.value = value;
-    })
-    .catch((e) => {
-      if (version === loadVersion) error.value = e;
-    });
   try {
-    const [loaded, history] = id
-      ? await Promise.all([
-          api<AdminContent>(`/admin/contents/${id}`),
-          api<Revision[]>(`/admin/contents/${id}/revisions`),
-        ])
-      : [null, []];
+    // Plugin state decides whether saving is allowed at all, so it is loaded
+    // with the content instead of beside it. As a separate fire-and-forget
+    // request a failure left plugins empty, which kept pluginDisabled true
+    // forever and silently blocked every save for content that uses a plugin,
+    // showing only the unrelated plugins error.
+    const [loaded, history, pluginStates] = await Promise.all([
+      id ? api<AdminContent>(`/admin/contents/${id}`) : null,
+      id ? api<Revision[]>(`/admin/contents/${id}/revisions`) : [],
+      api<PluginState[]>('/admin/writing/plugins'),
+    ]);
     if (version !== loadVersion) return;
+    plugins.value = pluginStates;
     record.value = loaded;
     content.value = loaded
       ? { ...clone(loaded.content), baseRevision: loaded.revision }
@@ -1299,6 +1310,7 @@ onBeforeUnmount(() => {
   clearTimeout(aiTimer);
   clearTimeout(autosaveTimer);
   persistRecovery();
+  liveRegistry.close();
   window.removeEventListener('beforeunload', beforeUnload);
   window.removeEventListener('keydown', shortcut);
 });
@@ -1434,6 +1446,21 @@ onBeforeUnmount(() => {
     自动保存已暂停：{{
       autosaveBlocked.join('、')
     }}还没填写完整。当前修改只保存在这台设备的恢复副本里，补全后会自动继续保存。<button
+      @click="downloadContentDraft"
+    >
+      下载完整草稿
+    </button>
+  </p>
+  <!-- A server-side save failure keeps pendingSave so the same operation can be
+       retried, which makes autosaveBlocked return [] and left the user with
+       only the four words "自动保存已暂停" and no hint that the unsaved edits
+       live solely in this device's recovery copy. -->
+  <p
+    v-if="autoPaused && pendingSave && !saveConflict"
+    class="notice"
+    role="status"
+  >
+    这次保存没有成功，服务器暂时无法写入。当前修改只保存在这台设备的恢复副本里，请保持此页打开或先下载完整草稿，稍后重试。<button
       @click="downloadContentDraft"
     >
       下载完整草稿

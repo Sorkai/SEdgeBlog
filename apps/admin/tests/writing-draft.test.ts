@@ -10,6 +10,7 @@ import {
   documentInstance,
   prunableCopies,
   recoveryRetentionMs,
+  createLiveRegistry,
 } from '../src/writing-draft.ts';
 const content = () =>
   ContentInputSchema.parse({
@@ -229,4 +230,48 @@ test('两个共享会话存储的页面各自保留副本，清理不会删掉�
     readRecovery(store, 'alice', 'content-a:old')?.content.title,
     '更早的副本',
   );
+});
+
+// A copy may only be discarded by the page that wrote it, or once that writer
+// is gone. Reloading gives the page a fresh instance id, so without liveness
+// the page could never discard its own earlier copy. BroadcastChannel does not
+// echo to the sender, so a registry only ever reports the *other* live pages;
+// the page's own copy is already covered by ownDocument.
+test('存活注册表只报告其他仍然打开的页面', async () => {
+  const channel = `sedge-writing-live-test-${crypto.randomUUID()}`;
+  const alice = createLiveRegistry('page-alice', channel);
+  const bob = createLiveRegistry('page-bob', channel);
+  try {
+    const seen = await alice.liveIds(150);
+    assert.ok(
+      !seen.has('page-alice'),
+      '发送方不应收到自己的回声',
+    );
+    assert.ok(seen.has('page-bob'), '另一个打开的页面必须被报告为存活');
+
+    bob.close();
+    const afterClose = await alice.liveIds(150);
+    assert.ok(
+      !afterClose.has('page-bob'),
+      `已关闭的页面不应再被报告为存活，实际 ${[...afterClose].join(',')}`,
+    );
+  } finally {
+    // Every channel must be closed even when an assertion fails: an open
+    // BroadcastChannel keeps the Node event loop alive and hangs the suite.
+    alice.close();
+    bob.close();
+  }
+});
+
+test('没有 BroadcastChannel 时存活查询返回空集合', async () => {
+  const original = globalThis.BroadcastChannel;
+  // 浏览器不支持时必须退回“只允许删除自己的副本”，而不是崩溃或误判。
+  (globalThis as { BroadcastChannel?: unknown }).BroadcastChannel = undefined;
+  try {
+    const registry = createLiveRegistry('page-solo');
+    assert.deepEqual([...(await registry.liveIds(10))], []);
+    registry.close();
+  } finally {
+    (globalThis as { BroadcastChannel?: unknown }).BroadcastChannel = original;
+  }
 });

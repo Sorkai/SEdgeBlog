@@ -170,6 +170,78 @@ export function documentInstance() {
   return crypto.randomUUID();
 }
 
+const LIVE_CHANNEL = 'sedge-writing-live-v1';
+type LiveMessage = { type: 'ping' } | { type: 'pong'; id: string };
+
+export interface LiveRegistry {
+  /** Ids of the documents that answered a ping within the timeout. */
+  liveIds(timeoutMs?: number): Promise<Set<string>>;
+  close(): void;
+}
+
+// A copy may only be deleted by the page that wrote it, so that a page still
+// writing is never robbed of its draft. documentInstance() is a fresh id per
+// page load, which means a reload turns the page's own copy into a foreign one
+// and left no way to discard it before the retention window expired. Identity
+// cannot come from storage: a duplicated tab inherits sessionStorage, so two
+// live pages would share an id. Liveness is therefore observed over a
+// BroadcastChannel, where every live page answers a ping with its own id.
+export function createLiveRegistry(
+  documentId: string,
+  channelName = LIVE_CHANNEL,
+): LiveRegistry {
+  const collectors = new Set<(id: string) => void>();
+  let channel: BroadcastChannel | null = null;
+  try {
+    if (typeof BroadcastChannel === 'function')
+      channel = new BroadcastChannel(channelName);
+  } catch {
+    // No channel: liveIds resolves empty and the caller keeps the strict
+    // own-document rule, which is the previous behaviour.
+    channel = null;
+  }
+  if (channel) {
+    channel.onmessage = (event: MessageEvent) => {
+      const data = event.data as LiveMessage | null;
+      if (!data || typeof data !== 'object') return;
+      if (data.type === 'ping')
+        channel?.postMessage({ type: 'pong', id: documentId } satisfies LiveMessage);
+      else if (data.type === 'pong' && typeof data.id === 'string')
+        for (const collect of collectors) collect(data.id);
+    };
+  }
+  return {
+    liveIds(timeoutMs = 200) {
+      const active = channel;
+      if (!active) return Promise.resolve(new Set<string>());
+      return new Promise((resolve) => {
+        const found = new Set<string>();
+        const collect = (id: string) => {
+          found.add(id);
+        };
+        collectors.add(collect);
+        const timer = setTimeout(() => {
+          collectors.delete(collect);
+          resolve(found);
+        }, timeoutMs);
+        // A closed channel rejects the post; the timeout still resolves.
+        try {
+          active.postMessage({ type: 'ping' } satisfies LiveMessage);
+        } catch {
+          clearTimeout(timer);
+          collectors.delete(collect);
+          resolve(found);
+        }
+      });
+    },
+    close() {
+      channel?.close();
+      channel = null;
+      collectors.clear();
+    },
+  };
+}
+
 export interface RecoveryCleanup {
   key: string;
   reason: 'duplicate' | 'expired';

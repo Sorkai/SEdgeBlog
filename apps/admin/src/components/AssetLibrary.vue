@@ -235,39 +235,55 @@ async function refreshDetail() {
   await readJobs(current);
 }
 async function change(patch: Record<string, unknown>) {
-  if (!detail.value) return;
+  const current = detail.value;
+  if (!current) return;
+  const id = current.id;
+  // close() and opening another asset both bump detailGeneration, so a response
+  // that lands afterwards belongs to a panel the user already left. Assigning
+  // it would reopen the detail panel with the pre-change data.
+  const turn = detailGeneration;
   saving.value = true;
   error.value = null;
   try {
-    detail.value = await send<AssetItem>(
-      `/admin/assets/${detail.value.id}`,
-      'PATCH',
-      { baseRevision: detail.value.revision, ...patch },
-    );
+    const updated = await send<AssetItem>(`/admin/assets/${id}`, 'PATCH', {
+      baseRevision: current.revision,
+      ...patch,
+    });
+    if (disposed || turn !== detailGeneration || detail.value?.id !== id)
+      return;
+    detail.value = updated;
     status.value = '已保存';
     await load();
   } catch (e) {
-    error.value = e;
+    if (!disposed && turn === detailGeneration && detail.value?.id === id)
+      error.value = e;
   } finally {
     saving.value = false;
   }
 }
 async function share() {
-  if (!detail.value) return;
+  const current = detail.value;
+  if (!current) return;
+  const id = current.id;
+  const turn = detailGeneration;
   saving.value = true;
   error.value = null;
   try {
-    detail.value = await send<AssetItem>(
-      `/admin/assets/${detail.value.id}/share`,
+    const updated = await send<AssetItem>(
+      `/admin/assets/${id}/share`,
       'PATCH',
-      { baseRevision: detail.value.revision, shared: !detail.value.shared },
+      { baseRevision: current.revision, shared: !current.shared },
     );
-    status.value = detail.value.shared
+    if (disposed || turn !== detailGeneration || detail.value?.id !== id)
+      return;
+    detail.value = updated;
+    status.value = updated.shared
       ? '团队成员可以选择此素材'
       : '已关闭团队共享';
     await load();
   } catch (e) {
-    error.value = e;
+    if (!disposed && turn === detailGeneration && detail.value?.id === id)
+      error.value = e;
   } finally {
     saving.value = false;
   }
