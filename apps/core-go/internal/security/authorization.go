@@ -185,9 +185,6 @@ func (s *Service) Recheck(ctx context.Context, p *Principal) (*Principal, error)
 		fresh.AgentGrantID = p.AgentGrantID
 		fresh.AgentOperation = p.AgentOperation
 		fresh.AgentApprovalID = p.AgentApprovalID
-		if p.AgentOAuthScopes != nil {
-			fresh.AgentOAuthScopes = append([]string{}, p.AgentOAuthScopes...)
-		}
 	}
 	fresh.TokenHash = p.TokenHash
 	fresh.CSRFToken = p.CSRFToken

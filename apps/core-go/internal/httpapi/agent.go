@@ -29,11 +29,7 @@ func (a *App) agentAuthenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, e := a.Security.AuthenticateAgent(r)
 		if e != nil {
-			if len(a.options.Security.AgentOAuthClients) > 0 {
-				w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+a.options.Security.AgentIssuer+`/.well-known/oauth-protected-resource"`)
-			} else {
-				w.Header().Set("WWW-Authenticate", "Bearer")
-			}
+			w.Header().Set("WWW-Authenticate", "Bearer")
 			writeError(w, e)
 			return
 		}

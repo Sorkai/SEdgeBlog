@@ -2,7 +2,6 @@ package security
 
 import (
 	"context"
-	"encoding/json"
 )
 
 // BindAgentJob runs inside the domain enqueue transaction. It retains the
@@ -24,15 +23,7 @@ func (s *Service) BindAgentJob(ctx context.Context, p *Principal, kind, id strin
 		}
 		return nil
 	}
-	var scopes any
-	if p.AgentOAuthScopes != nil {
-		encoded, e := json.Marshal(p.AgentOAuthScopes)
-		if e != nil {
-			return e
-		}
-		scopes = string(encoded)
-	}
-	_, err = s.db.Exec(ctx, "INSERT INTO agent_job_grants(kind,job_id,grant_id,operation,approval_id,oauth_scopes) VALUES(?,?,?,?,?,?)", kind, id, p.AgentGrantID, p.AgentOperation, p.AgentApprovalID, scopes)
+	_, err = s.db.Exec(ctx, "INSERT INTO agent_job_grants(kind,job_id,grant_id,operation,approval_id) VALUES(?,?,?,?,?)", kind, id, p.AgentGrantID, p.AgentOperation, p.AgentApprovalID)
 	return err
 }
 func (s *Service) RecheckAgentJob(ctx context.Context, p *Principal, kind, id string) (*Principal, error) {
@@ -61,11 +52,6 @@ func (s *Service) RecheckAgentJob(ctx context.Context, p *Principal, kind, id st
 	fresh.AgentOperation = row.String("operation")
 	fresh.AgentApprovalID = row.String("approval_id")
 	fresh.AuthMethod = "agent_job"
-	if raw := row.String("oauth_scopes"); raw != "" {
-		if err = json.Unmarshal([]byte(raw), &fresh.AgentOAuthScopes); err != nil {
-			return nil, err
-		}
-	}
 	if err = s.AuthorizeAgentOperation(ctx, fresh, fresh.AgentOperation); err != nil {
 		return nil, err
 	}

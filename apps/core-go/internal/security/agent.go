@@ -82,7 +82,7 @@ func (s *Service) AuthenticateAgent(r *http.Request) (*Principal, error) {
 		return nil, err
 	}
 	if row == nil {
-		return s.authenticateAgentOAuth(r.Context(), h[1])
+		return nil, failure(401, "AGENT_AUTH_INVALID", "AI 访问凭据无效或已过期")
 	}
 	p, err := s.ResolveActor(r.Context(), row.String("username"))
 	if err != nil {
@@ -113,7 +113,7 @@ func (s *Service) AuthorizeAgentOperation(ctx context.Context, p *Principal, nam
 		return err
 	}
 	op, ok := s.agentOperations[name]
-	if !ok || !containsAgent(g.Operations, name) || (p.AgentOAuthScopes != nil && !containsAgent(p.AgentOAuthScopes, name)) || !capabilities[fresh.Role][op.Capability] {
+	if !ok || !containsAgent(g.Operations, name) || !capabilities[fresh.Role][op.Capability] {
 		return failure(403, "AGENT_OPERATION_FORBIDDEN", "此操作不在 AI 授权范围内")
 	}
 	return nil

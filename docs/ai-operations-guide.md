@@ -29,40 +29,13 @@
 
 ## 选择连接方式
 
-个人令牌适合 CLI、STDIO MCP，以及允许手动配置 Bearer 凭据的客户端。它由后台创建授权时签发，不需要配置 OAuth 客户端。HTTP API 入口为 `/api/agent/v1`，远程 Streamable HTTP MCP 入口为 `/mcp`；客户端设置示例见[连接说明](../integrations/ai/README.md)。
+AI 连接只使用个人令牌。它由后台创建授权时签发，作为 Bearer 凭据发送，适合 CLI、STDIO MCP，以及允许手动配置 Bearer 凭据的客户端。HTTP API 入口为 `/api/agent/v1`，远程 Streamable HTTP MCP 入口为 `/mcp`；客户端设置示例见[连接说明](../integrations/ai/README.md)。
 
-支持 OAuth 的客户端可在浏览器中登录并选择已有授权。所选授权必须包含客户端请求的全部操作；实际访问还受该授权的内容、发布位置、存储位置和账号角色限制。为专用客户端创建一份范围合适的授权，比授予整站权限更容易维护。
+授权必须包含客户端请求的全部操作；实际访问还受该授权的内容、发布位置、存储位置和账号角色限制。为专用客户端创建一份范围合适的授权，比授予整站权限更容易维护。
 
-### 为 OAuth 客户端配置服务器
+> 本项目不再提供 OAuth 授权服务器。`ory/fosite` 及其引入的 `go-jose/v3` 已移除：后者有 3 个上游未修复的漏洞（GO-2026-6813 / 6812 / 6810），且默认部署本来就不启用 OAuth（未设置 `SEDGE_AGENT_OAUTH_CLIENTS_FILE` 时只有个人令牌可用）。需要浏览器登录或动态客户端注册的客户端，请改用个人令牌或 STDIO MCP。
 
-在 Go 核心的运行环境中设置以下变量，并将配置文件挂载到容器内相应路径：
-
-| 变量 | 填写内容 |
-| --- | --- |
-| `SEDGE_AGENT_OAUTH_CLIENTS_FILE` | 预注册客户端 JSON 文件路径；未设置时不启用 OAuth，个人令牌仍可使用 |
-| `SEDGE_AGENT_OAUTH_ISSUER` | 对外 HTTPS 来源，例如 `https://blog.example.com`；不带路径、查询参数或末尾斜杠 |
-| `SEDGE_AGENT_OAUTH_RESOURCE` | 客户端必须请求的资源地址，例如 `https://blog.example.com/mcp` |
-| `SEDGE_SECURITY_KEYRING_FILE` | 已配置的站点安全密钥环文件路径，活动密钥为 32 字节；准备方式见[账号安全](security-operations.md) |
-
-客户端文件是 JSON 数组，例如：
-
-```json
-[
-  {
-    "id": "my-ai-client",
-    "name": "我的 AI 客户端",
-    "redirectUris": ["https://client.example.com/oauth/callback"]
-  }
-]
-```
-
-将示例值替换成客户端提供的标识和回调地址。客户端 ID 必须唯一，名称和回调地址不能为空。回调地址必须精确匹配，包括端口和路径；不接受通配符、用户信息、查询参数或片段。线上使用 HTTPS；本机测试仅允许 localhost、127.0.0.1 或 ::1 的 HTTP 地址。配置文件上限为 64 KiB，不能包含额外字段。
-
-当前使用预注册的 public client、授权码和 PKCE S256，不配置客户端密钥，也不提供动态客户端注册。客户端必须支持资源参数并请求明确的操作 scope。如果客户端只能自动注册，先使用个人令牌或 STDIO MCP，或由其提供可预注册的接入方式。
-
-更新运行配置后按[Go 容器运行](go-container-deployment.md)重启核心。OAuth 发现信息位于 `/.well-known/oauth-authorization-server` 和 `/.well-known/oauth-protected-resource`。缺失或无效的客户端配置、issuer、resource 或密钥环会阻止 OAuth 正常初始化，应先修正服务配置。
-
-OAuth 访问令牌有效期为 10 分钟，刷新令牌有效期为 30 天并轮换使用；后台授权的有效期仍是额外限制。不要用 AI 总结扩展的 `SEDGE_AI_API_KEY` 代替连接凭据，它属于另一项扩展配置。
+不要用 AI 总结扩展的 `SEDGE_AI_API_KEY` 代替连接凭据，它属于另一项扩展配置。
 
 ## 按任务授予能力
 
@@ -91,6 +64,6 @@ OAuth 访问令牌有效期为 10 分钟，刷新令牌有效期为 30 天并轮
 
 ## 撤销连接与恢复实例
 
-在「AI 连接」撤销对应授权后，该授权关联的个人令牌和 OAuth 访问都不能继续使用。若怀疑凭据泄露，先撤销，再检查操作记录，必要时创建新的授权。
+在「AI 连接」撤销对应授权后，该授权关联的个人令牌不能继续使用。若怀疑凭据泄露，先撤销，再检查操作记录，必要时创建新的授权。
 
 AI 接口与授权界面只由 Go 核心提供，Node 兼容核心已删除。Go 恢复会要求重新建立访问授权；恢复后先完成账号与实例核对，再重新连接客户端，旧计划不可直接沿用。

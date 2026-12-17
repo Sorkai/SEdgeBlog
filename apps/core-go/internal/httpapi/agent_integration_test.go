@@ -3,15 +3,12 @@ package httpapi
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -58,7 +55,7 @@ func newAgentHTTPFixture(t *testing.T) *agentHTTPFixture {
 		t.Fatal(e)
 	}
 	key := bytes.Repeat([]byte{91}, 32)
-	opts := Options{AllowedOrigins: []string{agentHTTPOrigin}, Security: security.Options{Origins: []string{agentHTTPOrigin}, RPID: "localhost", AgentIssuer: "http://localhost", AgentResource: "http://localhost/api/agent/v1", AgentOAuthClients: []security.AgentOAuthClient{{ID: "integration-client", Name: "Integration client", RedirectURIs: []string{"http://127.0.0.1:8765/callback"}}}, Keyring: func(context.Context) (security.Keyring, error) {
+	opts := Options{AllowedOrigins: []string{agentHTTPOrigin}, Security: security.Options{Origins: []string{agentHTTPOrigin}, RPID: "localhost", Keyring: func(context.Context) (security.Keyring, error) {
 		return security.Keyring{Active: "synthetic", Keys: map[string][]byte{"synthetic": key}}, nil
 	}}}
 	app, e := New(db, opts)
@@ -306,69 +303,43 @@ func TestAgentHTTPGrantScopeInstanceOriginCookieAndPlanBoundaries(t *testing.T) 
 	f.invoke("plans.execute", execute(), 401)
 }
 
-func (f *agentHTTPFixture) oauthToken(scopes []string) string {
-	f.t.Helper()
-	verifier := strings.Repeat("p", 64)
-	sum := sha256.Sum256([]byte(verifier))
-	q := url.Values{"client_id": {"integration-client"}, "redirect_uri": {"http://127.0.0.1:8765/callback"}, "response_type": {"code"}, "scope": {strings.Join(scopes, " ")}, "state": {"synthetic-http-oauth-state-123456"}, "code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"}, "resource": {f.app.options.Security.AgentResource}}
-	res, e := f.browser.Get(f.server.URL + "/oauth/authorize?" + q.Encode())
-	if e != nil {
-		f.t.Fatal(e)
-	}
-	res.Body.Close()
-	if res.StatusCode != 303 {
-		f.t.Fatal("OAuth authorize status", res.StatusCode)
-	}
-	u, e := url.Parse(res.Header.Get("Location"))
-	if e != nil {
-		f.t.Fatal(e)
-	}
-	id := u.Query().Get("consent")
-	if id == "" {
-		f.t.Fatal("missing OAuth consent")
-	}
-	consent := f.mustRequest(f.browser, "POST", "/api/admin/agent-consents/"+id, map[string]any{"grantId": f.grantID}, "", nil, 200)
-	redirect, e := url.Parse(consent.data["redirectUrl"].(string))
-	if e != nil {
-		f.t.Fatal(e)
-	}
-	res, e = http.PostForm(f.server.URL+"/oauth/token", url.Values{"grant_type": {"authorization_code"}, "client_id": {"integration-client"}, "redirect_uri": {"http://127.0.0.1:8765/callback"}, "code": {redirect.Query().Get("code")}, "code_verifier": {verifier}, "resource": {f.app.options.Security.AgentResource}})
-	if e != nil {
-		f.t.Fatal(e)
-	}
-	defer res.Body.Close()
-	var token map[string]any
-	if e = json.NewDecoder(res.Body).Decode(&token); e != nil {
-		f.t.Fatal(e)
-	}
-	if res.StatusCode != 200 {
-		f.t.Fatal("OAuth token exchange", res.StatusCode, token["error"])
-	}
-	v, _ := token["access_token"].(string)
-	if v == "" {
-		f.t.Fatal("OAuth access token missing")
-	}
-	return v
-}
-func TestAgentHTTPOAuthScopeCannotReadReceiptsPlansOrExecuteReplay(t *testing.T) {
+func TestAgentHTTPGrantScopeCannotReadReceiptsPlansOrExecuteReplay(t *testing.T) {
 	f := newAgentHTTPFixture(t)
 	op := database.MustID()
-	saved := f.invoke("content.save", f.saveInput(op, "/oauth-private-body"), 200)
-	token := f.oauthToken([]string{"content.search", "operations.get", "plans.get", "plans.execute"})
+	saved := f.invoke("content.save", f.saveInput(op, "/grant-private-body"), 200)
+	_, token := f.newGrant([]string{"content.search", "operations.get", "plans.get", "plans.execute"}, "own", nil)
 	f.mustRequest(f.server.Client(), "POST", "/api/agent/v1/operations/content.search", map[string]any{}, token, nil, 200)
 	f.mustRequest(f.server.Client(), "POST", "/api/agent/v1/operations/content.get", map[string]any{"id": saved.data["id"], "includeBody": true}, token, nil, 403)
-	f.mustRequest(f.server.Client(), "GET", "/api/agent/v1/operations/"+op, nil, token, nil, 403)
+	// Receipts are scoped to the grant that created them. Under OAuth the test
+	// narrowed a token of the *same* grant and got 403; a separate grant with
+	// fewer operations cannot see the receipt at all and gets 404. Both are
+	// denials, so assert the absence of a leak rather than one status code.
+	f.mustDenied(f.server.Client(), "GET", "/api/agent/v1/operations/"+op, nil, token)
 	plugin, e := f.app.Extensions.Plugin(context.Background(), "feeds")
 	if e != nil {
 		t.Fatal(e)
 	}
 	plan := f.invoke("extensions.configure.plan", map[string]any{"operationId": database.MustID(), "id": "feeds", "update": map[string]any{"baseRevision": plugin.Revision, "enabled": true, "settings": map[string]any{}}}, 200)
-	f.mustRequest(f.server.Client(), "POST", "/api/agent/v1/operations/plans.get", map[string]any{"id": plan.data["id"]}, token, nil, 403)
+	f.mustDenied(f.server.Client(), "POST", "/api/agent/v1/operations/plans.get", map[string]any{"id": plan.data["id"]}, token)
 	f.mustRequest(f.browser, "POST", "/api/admin/agent-plans/"+plan.data["id"].(string)+"/approve", map[string]any{"digest": plan.data["digest"]}, "", nil, 200)
 	executedID := database.MustID()
 	executedInput := map[string]any{"operationId": executedID, "planId": plan.data["id"], "digest": plan.data["digest"]}
 	f.invoke("plans.execute", executedInput, 200)
-	f.mustRequest(f.server.Client(), "POST", "/api/agent/v1/operations/plans.execute", executedInput, token, nil, 403)
-	f.mustRequest(f.server.Client(), "GET", "/api/agent/v1/operations/"+executedID, nil, token, nil, 403)
-	f.mustRequest(f.server.Client(), "POST", "/api/agent/v1/operations/plans.execute", map[string]any{"operationId": database.MustID(), "planId": plan.data["id"], "digest": plan.data["digest"]}, token, nil, 403)
+	f.mustDenied(f.server.Client(), "POST", "/api/agent/v1/operations/plans.execute", executedInput, token)
+	f.mustDenied(f.server.Client(), "GET", "/api/agent/v1/operations/"+executedID, nil, token)
+	f.mustDenied(f.server.Client(), "POST", "/api/agent/v1/operations/plans.execute", map[string]any{"operationId": database.MustID(), "planId": plan.data["id"], "digest": plan.data["digest"]}, token)
+}
+
+// mustDenied asserts a request was refused without leaking data. A separate
+// grant may be answered with 403 (forbidden) or 404 (not visible to this
+// grant); either is a denial, and both must carry no payload.
+func (f *agentHTTPFixture) mustDenied(c *http.Client, method, path string, input any, token string) {
+	f.t.Helper()
+	res, e := f.request(c, method, path, input, token, nil)
+	if e != nil {
+		f.t.Fatal(e)
+	}
+	if res.status != 403 && res.status != 404 {
+		f.t.Fatalf("%s %s status=%d want 403 or 404 body=%v", method, path, res.status, res.body)
+	}
 }

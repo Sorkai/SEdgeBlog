@@ -75,7 +75,7 @@ func (a *App) agentThemePreview(ctx context.Context, p *security.Principal, m ma
 		return nil, e
 	}
 	input := themes.PreviewInput{PackageDigest: agentapi.String(m, "packageDigest"), ConfigRevision: agentInt(m, "configRevision"), SelectionRevision: agentInt(m, "selectionRevision"), Selections: objects}
-	result, e := a.Themes.CreatePreviewAuthorized(security.WithPrincipal(ctx, p), input, a.options.Security.AgentIssuer, authorize)
+	result, e := a.Themes.CreatePreviewAuthorized(security.WithPrincipal(ctx, p), input, a.Themes.AdminOrigin, authorize)
 	if e != nil {
 		return nil, e
 	}
