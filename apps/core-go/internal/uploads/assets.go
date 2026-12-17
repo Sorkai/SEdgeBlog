@@ -12,6 +12,15 @@ import (
 	"time"
 )
 
+// assetUploadDeadline bounds one asset delivery attempt. Execute turns Expires
+// into the execution deadline, so this is the real ceiling on an upload: a
+// stalled or slow connection must not hold the shard lock in
+// service.go:74-76, which would block every other upload hashing into the same
+// shard. It matches the 15 minute upload budget in the consolidation design;
+// multipart checkpoints persist through the checkpoint callback, so a slow
+// link resumes on the next attempt instead of needing a longer single deadline.
+const assetUploadDeadline = 15 * time.Minute
+
 func (s *Service) AssetDelivery(store *storage.Service) assets.DeliverObject {
 	return func(ctx context.Context, r assets.DeliveryRequest, save func(json.RawMessage) error) (assets.DeliveryResult, error) {
 		out := assets.DeliveryResult{}
@@ -65,7 +74,7 @@ func (s *Service) AssetDelivery(store *storage.Service) assets.DeliverObject {
 		if r.Legacy {
 			kind = "legacy-media"
 		}
-		result, e := s.Execute(ctx, Request{Key: kind + ":" + r.AssetJobID + ":" + r.FileID, Plan: plan, Source: r.SourcePath, Secrets: uploadtask.Secrets{Storage: credentials}, Expires: time.Now().Add(24 * time.Hour), Guard: guard, Checkpoint: receive})
+		result, e := s.Execute(ctx, Request{Key: kind + ":" + r.AssetJobID + ":" + r.FileID, Plan: plan, Source: r.SourcePath, Secrets: uploadtask.Secrets{Storage: credentials}, Expires: time.Now().Add(assetUploadDeadline), Guard: guard, Checkpoint: receive})
 		mu.Lock()
 		out.Checkpoint = append(json.RawMessage{}, current...)
 		mu.Unlock()
