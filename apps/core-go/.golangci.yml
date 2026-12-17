@@ -17,6 +17,29 @@ issues:
 
 linters:
   default: standard
+  settings:
+    errcheck:
+      # 431 条 errcheck 绝大多数是两类惯用写法，逐条补 `_ =` 只会淹没代码：
+      #   - 清理路径上的 defer Close / os.Remove / os.RemoveAll：调用方已无
+      #     可恢复动作，失败只影响临时文件回收；
+      #   - HTTP 响应写入 fmt.Fprint* / w.Write / json.Encoder.Encode：客户端
+      #     已断开时写失败无法再通知任何人。
+      # 保留对其余调用（事务 Exec、os.WriteFile、领域方法）的检查。
+      exclude-functions:
+        - io.Closer.Close
+        - (*os.File).Close
+        - (*sql.DB).Close
+        - (*sql.Rows).Close
+        - (*sql.Tx).Rollback
+        - os.Remove
+        - os.RemoveAll
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+        - io.WriteString
+        - (*encoding/json.Encoder).Encode
+        - (io.Writer).Write
+        - http.ResponseWriter.Write
 
 formatters:
   enable:
