@@ -17,8 +17,15 @@
 - [x] **资源档位**：`compact`/`standard`/`balanced`/`throughput` 对应 2/4/8/16 GiB，内存/swap/CPU 不足只打印 `[WARN]`，不阻断安装。
 - [x] **上线前加固**：核心镜像 1.95 GB → 1.56 GB；边车提额并隔离 `/updater-state`；补齐 `sedge recover-account`；修复容器全量备份、纯库恢复内置主题重物化、执行器工作目录与备份代码清单。
 - [x] **文档对齐**（2026-11-30）：全部活跃文档按当前代码校正命令、测试路径、边车限额与凭据路径；验收账本与文档导航重写。
+- [x] **上线前全栈质量审计**（2026-12-18，分支 `audit/pre-deploy-quality-pass`，12 个本地提交）：修复 8 项 P1（Registry realm 凭据外泄、可视化编辑器回写旧正文、备份 busy 死代码致 CLI 无限挂起、执行器任务目录无界增长、上传期限 24 小时、worker 租约饥饿与 asset 租约吞错、边车降级无防护、默认限流桶退化）与 1 条真实吞错（告警 INSERT）；固化 `.golangci.yml` 关闭截断；静态检查 472 → 237。证据见[审计报告](docs/evidence/pre-deploy-quality-pass-2026-12-18.md)。
 
 ## 待完成（需要目标环境或明确授权）
+
+- [ ] **依赖漏洞处置**：`golang.org/x/net` 升级到 v0.64.0（GO-2026-7051）；`go-jose/v3` 三项无上游修复，需决定是否收敛 `ory/fosite` 依赖树或在 `/oauth/token` 前置长度与速率限制；`npm audit` 19 项需确认 `tar`/`wrangler` 是否进入生产镜像。
+- [ ] **镜像瘦身**：`ffmpeg` 占 374 MiB 而实际只用 `ffprobe`，需评估精简方案并重建镜像、刷新 `tools/runtime-digest.txt`。
+- [ ] **前端巨型文件治理**：按「先补媒体上传 E2E → 抽 `useUploadQueue` → 补主题预览 E2E → 抽 `useThemePreview`」顺序推进；不可动 `loadVersion` 序号体系、幂等回执顺序、`begin()` 双序号与 milkdown 无损往返不变量。
+- [ ] **前端剩余 P1**：`discardRecovery` 刷新后无法丢弃自己的恢复副本（需引入存活检测，`sessionStorage` 方案已被 `Editor.vue:487-489` 的注释否决）、`plugins` 请求 fire-and-forget 吞掉保存、`AssetLibrary` 详情面板被过期响应重开、5xx 保存失败错误状态被吞没。
+- [ ] **E2E 覆盖补齐**：媒体上传全链路、主题预览与发布、备份恢复、系统更新、ContentList 批量操作当前完全无浏览器级覆盖；`draft-recovery.spec.ts` 需提前注册路由拦截并显式 `accept()` beforeunload 对话框。
 
 - [ ] **目标机安装到发布**：在 2 GiB 与 8 GiB Linux 主机各跑一次 `install.py` → `core setup` → 启动 → 发布，记录 `/health`、构建峰值与磁盘余量。
 - [ ] **24 小时持续负载**：按 `compact`/`standard`/`balanced`/`throughput` 实测 RSS、写延迟与磁盘增长，回填[上线验收账本](docs/release-acceptance-ledger.md) B 组。

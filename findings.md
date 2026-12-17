@@ -1,5 +1,23 @@
 # SEdgeBlog 当前决策与发现
 
+## 上线前全栈质量审计（2026-12-18）
+
+分支 `audit/pre-deploy-quality-pass`（基于 `main` @ `2f4d2f5`）完成一轮全栈审计，12 个本地提交，证据见[本轮报告](docs/evidence/pre-deploy-quality-pass-2026-12-18.md)。
+
+**上一轮审计的三项数字与实测不符，原因已查明，后续引用需以此为准：**
+
+- `golangci-lint` 遗留不是 78 条而是 **472 条**——golangci-lint 默认 `max-issues-per-linter=50`、`max-same-issues=3` 会静默截断输出。已在 `apps/core-go/.golangci.yml` 把两项归零，并固定 gofmt。
+- `govulncheck` 不是 0 洞而是 **4 个可达漏洞**：`golang.org/x/net@v0.63.0`（GO-2026-7051，修复版 v0.64.0 可用）与 `go-jose/v3@v3.0.5` 三项（GO-2026-6813/6812/6810，上游无修复），后者经 `ory/fosite` 引入、令牌端点可达。
+- `npm audit` 不是 0 洞而是 **19 个**，其中 13 条 high 来自 `packages/publisher` 的 `wrangler` 依赖树。
+
+**已修复的 P1**：Registry token realm 未绑定 host 导致注册表凭据可外泄；可视化编辑器应用正文失败后回写旧正文（真实数据丢失路径）；备份 busy 重试是死代码导致 `sedge backup` 可无限挂起（go-sqlite3 把 BUSY 吞成 `(false, nil)`）；执行器 `accepted` 任务目录无界增长；素材上传期限 24 小时（应为 15 分钟）；worker 租约 45 秒过紧与 asset 租约丢失吞错；边车可被降级到旧标签；默认部署下限流桶退化为全实例共享。
+
+**一处判断更正**：`packages/publisher` 不是死包，它被 4 个测试文件与一个迁移工具以相对路径引用且在 `npm run verify` 门禁内，`Dockerfile.core:55` 已在运行时阶段移除它。真正死掉的只有 `tests/helpers/frozen-artifact.ts`（已删）。
+
+**镜像瘦身空间**：完整 `ffmpeg` 在 Debian bookworm 占 374 MiB（196 个包），而项目只用 `ffprobe` 做只读探测（本体 199 KB 却链接 213 个动态库）。删二进制只省 4 MiB，重量在库，需评估精简方案。
+
+**E2E 基线**：初次失败是 `.local/e2e-runtime/blog.sqlite` 旧库残留（旧 schema 的 `asset_sources` 仍有 `scan_state` 列），非代码缺陷；移走后 Chromium 8/8 一次通过。`draft-recovery` 的 flaky 根因是 `reload()` 触发 beforeunload 对话框而 spec 未注册 `page.on('dialog')`，未用加 sleep 或提高 retries 掩盖。
+
 ## 文档与代码一致性（2026-11-30）
 
 合并后仍有一批文档按旧拓扑书写，已按当前代码校正：恢复命令是 `sedge restore`（不是 `npm run restore` 或 `tools/manage.ts`）；导入是 `sedge import-halo`（TS 导入器随 `apps/server` 删除）；构建/预览在 `core` 内按需 Node 子进程完成，不存在独立 runner 或主题构建服务；后台任务与核心同进程，没有 `SEDGE_DISABLE_WORKER` 或独立 `npm run worker`；`sedge-updater` 限额为 `192m`/128 PIDs，实测冷拉取峰值 45.59 MiB。安全、存储、扩展与模板文档中的 Node 测试文件已删除，验证入口改为对应 Go 包。历史设计文档统一加状态说明，当前入口以[文档导航](docs/README.md)为准。

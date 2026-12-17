@@ -35,6 +35,34 @@
 - 上传失败不再保留加密凭据；进程重启后重试靠远端 `Inspect` 与 checkpoint 幂等，而不是恢复密文。
 - 主题运行时摘要由镜像构建时写入 `tools/runtime-digest.txt`；本地开发首次启动会调用 Node 计算一次。
 
+## 本轮：上线前全栈质量审计（2026-12-18，分支 `audit/pre-deploy-quality-pass`）
+
+基于 `main` @ `2f4d2f5`，12 个本地提交，未打标签、未推送制品库、未触发部署。完整报告见[审计证据](evidence/pre-deploy-quality-pass-2026-12-18.md)。
+
+### 与上一轮报告的三处数字差异（务必以本轮为准）
+
+上一轮 `pre-launch-audit-2026-11-30.md` 记录的 `golangci-lint` 78 条、`govulncheck` 0 洞、`npm audit` 0 洞均与实测不符：
+
+- 静态检查真实基线是 **472 条**——golangci-lint 默认 `max-issues-per-linter=50` 静默截断。已在 `apps/core-go/.golangci.yml` 归零两项并固定 gofmt，本轮降到 237。
+- `govulncheck` **4 个可达漏洞**：`golang.org/x/net@v0.63.0`（GO-2026-7051，v0.64.0 可修）与 `go-jose/v3@v3.0.5` 三项（上游无修复，经 `ory/fosite` 引入、令牌端点可达）。
+- `npm audit` **19 个**，13 条 high 来自 `packages/publisher` 的 `wrangler` 依赖树。
+
+### 已修复
+
+8 项 P1：Registry token realm 未绑定 host 致凭据外泄；可视化编辑器应用正文失败后回写旧正文（真实数据丢失）；备份 busy 重试是死代码致 `sedge backup` 无限挂起（go-sqlite3 把 BUSY 吞成 `(false, nil)`）；执行器 `accepted` 任务目录无界增长；素材上传期限 24 小时（设计为 15 分钟）；worker 租约 45 秒过紧与 asset 租约丢失吞错；边车可被降级到旧标签；默认部署下限流桶退化为全实例共享。另有 1 条真实吞错（`alerts.go` 告警 INSERT 失败返回 nil）。
+
+### 验证
+
+`npm run verify`、`npm run verify:go`（含 `-race`）、`npm test` 225/225、`python3 tools/install/test_install.py` 6/6、`npm run check:format`、Playwright Chromium 8/8 一次通过。
+
+### 交接注意事项
+
+- **E2E 首次失败是环境残留**：`GOPATH`/`.local/e2e-runtime/blog.sqlite` 若为旧 schema（`asset_sources` 仍含 `scan_state`），会报 `unsupported database schema`。移走该运行库即可，不是代码缺陷。
+- **`packages/publisher` 不是死包**：被 4 个测试与一个迁移工具以相对路径引用且在门禁内，`Dockerfile.core:55` 已移除它。已删除的只有 `tests/helpers/frozen-artifact.ts`。
+- **剩余 237 条静态检查已逐条核查**：errcheck 216 为惯用清理、defer 释放与测试 setup；ST1005 的 7 条是误报（以专有名词 `Google` 开头的**中文**错误串，不应改写）。
+- **镜像瘦身待决策**：完整 `ffmpeg` 占 374 MiB（196 个包）而只用 `ffprobe`（本体 199 KB，链接 213 个动态库）；删二进制只省 4 MiB，需评估精简库方案。
+- **前端重构顺序**：先补媒体上传 E2E → 抽 `useUploadQueue` → 补主题预览 E2E → 抽 `useThemePreview`。不可动 `loadVersion` 序号体系、幂等回执顺序、`begin()` 双序号与 milkdown 无损往返不变量。
+
 ## 补充轮：上线前全栈审计与质量加固（2026-11-30，已合入 `main`）
 
 - 完成面向正式上线的六大领域深审与分批加固，详见[上线前审计与部署就绪报告](evidence/pre-launch-audit-2026-11-30.md)。
