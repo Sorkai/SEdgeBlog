@@ -179,7 +179,7 @@ func TestUploadDurabilityInspectionAndBundle(t *testing.T) {
 	}
 	token := "asset-test-session"
 	mux := http.NewServeMux()
-	s.RegisterStreams(mux, func(w http.ResponseWriter, e error) { http.Error(w, e.Error(), 409) })
+	s.RegisterStreams(mux, func(w http.ResponseWriter, e error) { http.Error(w, e.Error(), http.StatusConflict) })
 	req := httptest.NewRequest("GET", url, nil)
 	req.AddCookie(&http.Cookie{Name: "sedge_session", Value: token})
 	req.Header.Set("Range", "bytes=0-4")

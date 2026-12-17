@@ -28,27 +28,27 @@ func (s *Service) PreviewHandler() http.Handler {
 		h.Set("X-Frame-Options", "DENY")
 		configured, e := url.Parse(s.PreviewOrigin("example", ""))
 		if e != nil || configured.Host == "" {
-			http.Error(w, "预览暂不可用，请从工作台重新打开。", 503)
+			http.Error(w, "预览暂不可用，请从工作台重新打开。", http.StatusServiceUnavailable)
 			return
 		}
 		origin := configured.Scheme + "://" + r.Host
 		if !s.IsPreviewOrigin(origin) {
-			http.Error(w, "请从工作台打开预览。", 401)
+			http.Error(w, "请从工作台打开预览。", http.StatusUnauthorized)
 			return
 		}
 		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; font-src 'self' data:; media-src 'self' https:; connect-src 'self'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; worker-src "+origin+"/pagefind/pagefind-worker.js; sandbox allow-scripts allow-same-origin allow-forms")
 		if r.Method != "GET" && r.Method != "HEAD" {
-			http.Error(w, "预览仅供阅读。", 405)
+			http.Error(w, "预览仅供阅读。", http.StatusMethodNotAllowed)
 			return
 		}
 		if r.Header.Get("Service-Worker") != "" || r.Header.Get("Sec-Fetch-Dest") == "serviceworker" {
-			http.Error(w, "预览不支持离线缓存。", 403)
+			http.Error(w, "预览不支持离线缓存。", http.StatusForbidden)
 			return
 		}
 		if r.URL.Path == "/__preview/enter" {
 			ticket := r.URL.Query().Get("ticket")
 			if !previewToken.MatchString(ticket) {
-				http.Error(w, "请从工作台打开预览。", 401)
+				http.Error(w, "请从工作台打开预览。", http.StatusUnauthorized)
 				return
 			}
 			session, expires, e := s.ExchangePreviewTicket(r.Context(), ticket, origin)
@@ -63,7 +63,7 @@ func (s *Service) PreviewHandler() http.Handler {
 			}
 			expiry, _ := time.Parse(time.RFC3339Nano, expires)
 			http.SetCookie(w, &http.Cookie{Name: name, Value: session, HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode, Path: "/", Expires: expiry})
-			http.Redirect(w, r, "/", 303)
+			http.Redirect(w, r, "/", http.StatusSeeOther)
 			return
 		}
 		cookieName := "sedge_preview"
@@ -81,7 +81,7 @@ func (s *Service) PreviewHandler() http.Handler {
 			return
 		}
 		if directory == "" {
-			http.Error(w, "预览会话已结束，请从工作台重新打开。", 401)
+			http.Error(w, "预览会话已结束，请从工作台重新打开。", http.StatusUnauthorized)
 			return
 		}
 		requested, e := url.PathUnescape(r.URL.EscapedPath())
@@ -172,5 +172,5 @@ func previewHTTPError(w http.ResponseWriter, e error) {
 		http.Error(w, typed.Message, typed.Status)
 		return
 	}
-	http.Error(w, "预览暂不可用，请从工作台重新打开。", 503)
+	http.Error(w, "预览暂不可用，请从工作台重新打开。", http.StatusServiceUnavailable)
 }

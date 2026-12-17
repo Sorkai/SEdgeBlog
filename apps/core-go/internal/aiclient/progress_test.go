@@ -35,7 +35,7 @@ func TestUpdateExecutePersistsCapabilityBeforeStopAndCLIResumes(t *testing.T) {
 			t.Error("core credential missing")
 		}
 		if stopped {
-			http.Error(w, "offline", 503)
+			http.Error(w, "offline", http.StatusServiceUnavailable)
 			return
 		}
 		switch r.URL.Path {
@@ -69,7 +69,7 @@ func TestUpdateExecutePersistsCapabilityBeforeStopAndCLIResumes(t *testing.T) {
 				t.Error("progress file is not private")
 			}
 			stopped = true
-			http.Error(w, "core stopping", 503)
+			http.Error(w, "core stopping", http.StatusServiceUnavailable)
 		default:
 			http.NotFound(w, r)
 		}
@@ -268,7 +268,7 @@ func TestActualStdioCLIReadsOnlySelectedProgressWhenCoreIsOffline(t *testing.T) 
 			fmt.Fprintf(w, `{"operationId":%q,"phase":"migrating","sequence":4}`, id)
 			return
 		}
-		http.Error(w, "core offline", 503)
+		http.Error(w, "core offline", http.StatusServiceUnavailable)
 	}))
 	defer server.Close()
 	config := configFor(t, server.URL, "isolated")

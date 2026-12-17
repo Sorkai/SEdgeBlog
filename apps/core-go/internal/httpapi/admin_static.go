@@ -46,7 +46,7 @@ func adminStaticHandler(root string) http.Handler {
 		}
 		real, e := filepath.EvalSymlinks(root)
 		if e != nil {
-			http.Error(w, "管理界面暂不可用，请联系站点管理员。", 503)
+			http.Error(w, "管理界面暂不可用，请联系站点管理员。", http.StatusServiceUnavailable)
 			return
 		}
 		candidate := filepath.Join(real, filepath.FromSlash(relative))
@@ -66,7 +66,7 @@ func adminStaticHandler(root string) http.Handler {
 			}
 			resolved, e = filepath.EvalSymlinks(filepath.Join(real, "index.html"))
 			if e != nil {
-				http.Error(w, "管理界面暂不可用，请联系站点管理员。", 503)
+				http.Error(w, "管理界面暂不可用，请联系站点管理员。", http.StatusServiceUnavailable)
 				return
 			}
 		}
