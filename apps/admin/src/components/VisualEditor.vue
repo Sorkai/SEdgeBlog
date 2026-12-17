@@ -194,6 +194,13 @@ onMounted(async () => {
     // Mounting Milkdown is asynchronous. Recovery/template changes and access
     // changes received before it resolves must apply before the editor is ready.
     adapter.applyDocument({ body: props.modelValue, format: 'markdown' });
+    if (adapter.applyFailed) {
+      adapter.destroy();
+      adapter = undefined;
+      error.value = '可视化编辑无法载入这份正文，请使用源码继续。';
+      emit('failed');
+      return;
+    }
     adapter.setDisabled(!!props.disabled);
     emit('ready');
   } catch (cause) {
@@ -211,8 +218,16 @@ onMounted(async () => {
 watch(
   () => props.modelValue,
   (value) => {
-    if (adapter && adapter.getDocument().body !== value)
-      adapter.applyDocument({ body: value, format: 'markdown' });
+    if (!adapter || adapter.getDocument().body === value) return;
+    adapter.applyDocument({ body: value, format: 'markdown' });
+    // applyDocument reports a rejected body instead of throwing. The visual
+    // editor then holds a different body than the parent, so continuing here
+    // would let the next autosave write the stale body back. Hand the user
+    // back to the source editor, which can represent any body verbatim.
+    if (adapter.applyFailed) {
+      error.value = '可视化编辑无法载入这份正文，已切回源码编辑以免丢失修改。';
+      emit('failed');
+    }
   },
 );
 watch(

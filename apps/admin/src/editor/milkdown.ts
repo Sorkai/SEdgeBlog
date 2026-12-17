@@ -92,6 +92,10 @@ export interface VisualAdapter extends EditorAdapter {
   formula: (value: string, block: boolean, position?: number) => void;
   clearSlash: () => void;
   sourceBlocks: () => number;
+  // True once applyDocument rejected a body. The visual editor then holds a
+  // different body than the parent, so the host must fall back to source
+  // editing instead of letting the next autosave write the stale body.
+  readonly applyFailed: boolean;
 }
 function safeUrl(value: string) {
   try {
@@ -115,6 +119,7 @@ export async function createVisualEditor(
     composing = false,
     applying = false,
     destroyed = false,
+    failed = false,
     version = 0,
     lastEmitted = options.body;
   const extraProtected = new Map<string, string>();
@@ -713,6 +718,9 @@ export async function createVisualEditor(
   };
   const adapter: VisualAdapter = {
     view,
+    get applyFailed() {
+      return failed;
+    },
     getDocument: () => ({ body: ledger!.body, format: 'markdown' }),
     applyDocument(document) {
       if (document.body === ledger?.body) return;
@@ -734,6 +742,15 @@ export async function createVisualEditor(
         ledger = nextLedger;
         lastEmitted = document.body;
         for (const anchor of anchors) anchor.valid = false;
+      } catch (cause) {
+        // A parse or preservation failure must not escape into the modelValue
+        // watcher: without this the editor keeps showing the previous body
+        // while the parent already holds the new one, and the next autosave
+        // would write the stale body back to the server. Report instead and
+        // leave ledger/lastEmitted untouched so the caller can fall back to
+        // the source editor.
+        error(cause);
+        failed = true;
       } finally {
         applying = false;
       }
