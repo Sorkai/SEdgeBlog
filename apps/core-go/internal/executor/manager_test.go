@@ -10,7 +10,7 @@ import (
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/database"
 )
 
-func TestPruneStaleTasksRemovesOldFailedAndCancelledDirsOnly(t *testing.T) {
+func TestPruneStaleTasksRemovesOldTerminalAndAcceptedDirs(t *testing.T) {
 	dir := t.TempDir()
 	db, err := database.Open(filepath.Join(dir, "executor.sqlite"), database.Options{})
 	if err != nil {
@@ -39,7 +39,10 @@ func TestPruneStaleTasksRemovesOldFailedAndCancelledDirsOnly(t *testing.T) {
 		{"old-failed", "failed", oldTS, true},
 		{"old-cancelled", "cancelled", oldTS, true},
 		{"fresh-failed", "failed", freshTS, false},
-		{"old-accepted", "accepted", oldTS, false},
+		// An accepted task nobody released for longer than maxAge is orphaned:
+		// the asset pipeline never released its media/inspect directories.
+		{"old-accepted", "accepted", oldTS, true},
+		{"fresh-accepted", "accepted", freshTS, false},
 	}
 	for _, f := range fixtures {
 		taskDir := filepath.Join(root, f.id)
@@ -67,9 +70,14 @@ func TestPruneStaleTasksRemovesOldFailedAndCancelledDirsOnly(t *testing.T) {
 			t.Fatalf("expected task dir %s to be preserved: %v", f.id, statErr)
 		}
 		// Ledger row must always remain for auditability.
-		row, err := db.One(context.Background(), "SELECT id FROM go_executor_tasks WHERE id=?", f.id)
+		row, err := db.One(context.Background(), "SELECT id,state FROM go_executor_tasks WHERE id=?", f.id)
 		if err != nil || row == nil {
 			t.Fatalf("ledger row %s missing after prune: %v", f.id, err)
+		}
+		// A pruned accepted row must become 'released' so a late retry gets the
+		// explicit EXECUTOR_RELEASED answer instead of a path that is gone.
+		if f.state == "accepted" && f.wantPruned && row.String("state") != "released" {
+			t.Fatalf("expected pruned accepted row %s to become released, got %q", f.id, row.String("state"))
 		}
 	}
 }

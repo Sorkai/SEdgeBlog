@@ -195,12 +195,17 @@ func (m *Manager) Initialize(ctx context.Context) error {
 
 // PruneStaleTasks deletes leftover input/output directories for terminal
 // failed or cancelled tasks older than maxAge while preserving ledger rows.
+// Accepted tasks are included: nothing awaits a result for longer than maxAge,
+// and the asset pipeline never released its media/inspect task directories, so
+// leaving them alone grew the data volume without bound. A stale accepted row
+// is first moved to 'released' so a late retry gets the explicit
+// EXECUTOR_RELEASED answer instead of an output path that no longer exists.
 func (m *Manager) PruneStaleTasks(ctx context.Context, maxAge time.Duration) {
 	if m.DB == nil || m.Root == "" || maxAge <= 0 {
 		return
 	}
 	cutoff := m.Options.Now().Add(-maxAge).UTC().Format("2006-01-02T15:04:05.000Z")
-	rows, err := m.DB.Query(ctx, "SELECT id FROM go_executor_tasks WHERE state IN ('failed','cancelled') AND updated_at < ?", cutoff)
+	rows, err := m.DB.Query(ctx, "SELECT id,state FROM go_executor_tasks WHERE state IN ('failed','cancelled','accepted') AND updated_at < ?", cutoff)
 	if err != nil {
 		slog.Warn("failed to query stale executor tasks", "error", err.Error())
 		return
@@ -209,6 +214,12 @@ func (m *Manager) PruneStaleTasks(ctx context.Context, maxAge time.Duration) {
 		id := row.String("id")
 		if id == "" || strings.ContainsAny(id, "/\\") {
 			continue
+		}
+		if row.String("state") == "accepted" {
+			if _, err = m.DB.Exec(ctx, "UPDATE go_executor_tasks SET state='released',output_path='',updated_at=? WHERE id=? AND state='accepted'", m.now(), id); err != nil {
+				slog.Warn("failed to release stale accepted executor task", "id", id, "error", err.Error())
+				continue
+			}
 		}
 		dir := filepath.Join(m.Root, id)
 		if _, statErr := os.Lstat(dir); statErr == nil {
