@@ -36,7 +36,7 @@
 ## 验证入口
 
 - `npm run test -w @sedge/admin`：既有自动保存、冲突、恢复与上传测试，以及 happy-dom 中真实 Milkdown / ProseMirror 实例测试。覆盖原字节往返、复杂表格、代码、HTML/脚注保护、公式、任务复选框、中文组合、锚点失效、块移动与撤销、异常表格恢复、音视频原文安全展示和长代码块。
-- `npx tsx --test tests/templates.test.ts`：模板权限、素材归属、快照隔离、乐观版本与创建幂等。
+- `cd apps/core-go && go test ./internal/writing`：模板权限、素材归属、快照隔离、乐观版本与创建幂等。
 - `npm run build -w @sedge/admin`：Vue 类型检查及两种编辑器的独立延迟构建；当前构建会提示编辑器 chunk 超过 500KB。压缩传输量约为源码 208KB、可视化 221KB，不将构建大小等同真实设备加载性能。
 
 真实浏览器的完整写稿、保存、素材选择与模式切换结果由统一验收记录补充。单元测试的中文 composition 事件覆盖数据流，不替代系统输入法人工体验；没有据此声称移动端触控、屏幕阅读器或全量长文性能已完成设备验证。

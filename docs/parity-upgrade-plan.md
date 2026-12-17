@@ -123,7 +123,7 @@
 - 退避取 1 分钟、5 分钟、15 分钟三档，而不是纯指数：操作者能在发布详情里看到重试节奏，不用翻日志推算。
 - 入队是「部署事务提交后」的进程内回调，进程恰好在两者之间退出就会漏推。补一个对账扫描：每 5 分钟找最近 7 天内「全部目标成功、没有任何推送记录」的发布补入队，每轮 5 条、同一条不重复处理。窗口收窄是为了避免刚启用功能就把历史地址一次性推给引擎。
 
-Node 兼容核心不实现推送（方案本就只要求 Go）。回退到 Node 核心期间不会推送，切回后下一次发布会正常入队。
+搜索推送只在 Go 核心实现；Node 兼容路径已随架构合并删除，当前没有第二套推送入口。
 
 ### B3 / B6 预留扩展点（本轮不实现）
 
@@ -133,9 +133,9 @@ Node 兼容核心不实现推送（方案本就只要求 Go）。回退到 Node 
 
 **预留已落地（2026-11-23）**：
 
-- `PublicComment` 增加可选 `provider` / `subject`。Go 侧用 `omitempty`，匿名评论的载荷与现在逐字节相同；Node 兼容核心与站点构建的字段白名单同步放行，将来核心写入后不会被构建期投影静默裁掉。
+- `PublicComment` 增加可选 `provider` / `subject`。Go 侧用 `omitempty`，匿名评论的载荷与现在逐字节相同；站点构建的字段白名单同步放行，将来核心写入后不会被构建期投影静默裁掉。
 - 客户端无法声明身份：在 `CommentInput` 里带 `provider` / `subject` 会被契约丢弃，测试同时断言公开载荷里不出现这两个键。
-- 存储列与 OAuth 流程仍不做——那要连带改 `tests/fixtures/migration/node-baseline` 的结构基线，属于实现阶段的事，不该塞进预留。
+- 存储列与 OAuth 流程仍不做——那要连带改 Go schema 与契约基线，属于实现阶段的事，不该塞进预留。
 - 联系表单的草案写在[联系表单设计草案](contact-form-design.md)：`form` 内容类型、`form_submissions` 表、接口幂等、反滥用四层、通知队列与保留期，以及「提交永远不进发布包」的边界。本轮不建表。
 
 ### C 迁移适配（不搬数据）
@@ -148,7 +148,7 @@ Node 兼容核心不实现推送（方案本就只要求 Go）。回退到 Node 
 
 **实现时的四处调整（2026-11-23）**：
 
-- 导入器有两份实现：`sedge import-halo`（Go）与 `tools/import-halo.ts`（`npm run import:halo`，文档里一直是这条）。两份都改，把「原始内容类型 → 四类 kind」的判定上移到清单（`tools/preflight/inventory.mjs` 输出 `kind`），两个导入器只做同一张映射表，不在各自代码里重新猜。
+- 导入器在 Node 兼容核心删除后只剩 `sedge import-halo`（Go）一条实现；原 TS 版本已随 `apps/server` 删除。原始内容类型 → 四类 kind 的判定上移到清单（`tools/preflight/inventory.mjs` 输出 `kind`），导入器只做同一张映射表，不在代码里重新猜。
 - 友链与瞬间受扩展开关控制。导入时如实报 `PLUGIN_DISABLED`，不降级成文章：静默降级会让人以为导入成功，而集合页永远空着。文档写明先启用扩展，重跑同一份清单即可补齐。
 - 历史计数存 `legacy_stats` 并在读取时相加，不写假的浏览行——否则重建或恢复备份会把它们再算一遍。撤销路径是 `--clear`，`--clear --file --apply` 等于整表替换。`import-stats` 按严格 JSON 解析：未知字段直接拒绝，避免把 `views` 写成 `view` 后静默清零。
 - 媒体复核沿用 9 月那轮的探测方式（无 Referer、并发 6、Range 失败再普通 GET），但只输出「状态 → 建议动作」，不自动替换地址。72 个死链里有一部分已恢复，必须重测，不能拿旧结论当现状。
@@ -190,7 +190,7 @@ Node 兼容核心不实现推送（方案本就只要求 Go）。回退到 Node 
 - 批次 4 ✅ 2026-11-22：B1 搜索覆盖瞬间（列表页条目排除、详情页独立命中、类型徽标）、B2 评论表情（24 个 Unicode 表情、光标插入、Esc 与点击外部收起）。浏览器实拍：搜「显示器」只返回一条瞬间详情、徽标为「瞬间」；表情插入后自动收起、焦点回到正文。
 - 批次 5 ✅ 2026-11-23：B5 搜索推送。新增 `internal/searchsubmit`（三通道、RS256 JWT、代理、白名单、10 秒超时）、迁移 v14（`search_submissions` 与 `search_push_settings`）、发布工作器的"全部目标成功"钩子、后台「搜索推送」页与发布详情里的结果区。凭证从 `credentials/search` 读取，不进设置与日志。
 - 批次 7（B3/B6 预留）✅ 2026-11-23：`PublicComment` 预留 `provider`/`subject`（契约、Go、站点白名单、注入测试），联系表单设计草案成文。不建表、不做 OAuth。
-- 批次 6 ✅ 2026-11-23：C 适配。`legacy_stats`（迁移 v15）+ Go/Node 两侧 `Snapshot` 相加 + `sedge content import-stats`（默认 dry-run、`--apply`、`--clear`）；导入器支持四类内容（清单输出 `kind`，Go 与 TS 两版同步）；`tools/preflight/media-recheck.mjs` 输出 `url → status → 建议动作`。顺带给搜索推送加了发布对账扫描（见上）。
+- 批次 6 ✅ 2026-11-23：C 适配。`legacy_stats`（迁移 v15）+ Go 侧 `Snapshot` 相加 + `sedge content import-stats`（默认 dry-run、`--apply`、`--clear`）；导入器支持四类内容（清单输出 `kind`，当前只保留 Go 实现）；`tools/preflight/media-recheck.mjs` 输出 `url → status → 建议动作`。顺带给搜索推送加了发布对账扫描（见上）。
 
 ## 5. 测试与验证
 
@@ -199,7 +199,7 @@ Node 兼容核心不实现推送（方案本就只要求 Go）。回退到 Node 
 | 类型与单测 | `npm run check`、`npm test` | heat 表驱动、面包屑结构、分享 URL 编码、海报降级 |
 | 主题 | `npm run theme -- check themes/dream`、`npm run check:themes` | 访客内容不得进 `set:html` |
 | 站点构建 | `npm run build -w @sedge/site` | 真实产物里检查元信息、上下篇、JSON-LD |
-| 搜索 | `tests/search-quality.test.ts` | Pagefind 中文命中率 |
+| 搜索 | `tests/theme-search.test.ts`、`tests/dream-search.test.ts` | Pagefind 中文命中率与构建后索引 |
 | Go | `npm run verify:go`（改核心后） | searchsubmit、legacy_stats、导入命令 |
 | 浏览器 | `npx playwright test` | 分享、海报、表情、登录入口 |
 | 视觉 | 手机宽度 + 亮暗两套，对照现站截图 | A1/A2/A4 的密度与折行 |

@@ -6,7 +6,7 @@
 
 - 集成：contracts、服务器主题仓库登记/配置/预览/发布、数据库与备份恢复、总体回归。
 - 前台：`apps/site`、`packages/theme-sdk`、`themes/paper`、`themes/column`，使用公开 `ThemePageModel`；不改服务器和发布器。
-- 工具与构建：`packages/theme-tools`、发布器 `build.ts`、runner 与开发 CLI；不改数据库、后台、前台页面。
+- 工具与构建：`packages/theme-tools`、发布器 `build.ts`、`core` 内按需 Node 构建子进程与开发 CLI；不改数据库、后台、前台页面。
 - 后台：`apps/admin` 的主题工作流与发布显示；不改 API 实现和公共契约。
 
 ## 静态构建接口

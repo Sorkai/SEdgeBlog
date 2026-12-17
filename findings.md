@@ -1,5 +1,9 @@
 # SEdgeBlog 当前决策与发现
 
+## 文档与代码一致性（2026-11-30）
+
+合并后仍有一批文档按旧拓扑书写，已按当前代码校正：恢复命令是 `sedge restore`（不是 `npm run restore` 或 `tools/manage.ts`）；导入是 `sedge import-halo`（TS 导入器随 `apps/server` 删除）；构建/预览在 `core` 内按需 Node 子进程完成，不存在独立 runner 或主题构建服务；后台任务与核心同进程，没有 `SEDGE_DISABLE_WORKER` 或独立 `npm run worker`；`sedge-updater` 限额为 `192m`/128 PIDs，实测冷拉取峰值 45.59 MiB。安全、存储、扩展与模板文档中的 Node 测试文件已删除，验证入口改为对应 Go 包。历史设计文档统一加状态说明，当前入口以[文档导航](docs/README.md)为准。
+
 ## 核心运行时合并（2026-11-30）
 
 生产路线只有两个镜像：`sedge-core` 与可选的 `sedge-updater`。构建、渲染、图片处理、附件探测与上传全部在 `core` 进程内以子进程执行，没有一次性执行器容器、没有控制器、没有上传工作盘。唯一权威设计是[核心运行时合并设计](docs/core-runtime-consolidation-design.md)，实施证据见[本轮记录](docs/evidence/core-runtime-consolidation-2026-11-30.md)。
@@ -8,7 +12,7 @@
 
 - 每个任务 `exec.CommandContext` + `Setpgid`，超时按进程组 `SIGKILL`，避免只杀父进程留下孤儿；
 - `argv` 数组直传，不经 shell；stdout/stderr 有硬上限，输出头校验内容摘要，防止任务互相污染；
-- 单任务队列按类型分配并发（`build` 固定 1），超时 10 分钟；OOM 降权是尽力而为，不是隔离；
+- 单任务队列按类型分配并发（`build` 固定 1），超时为 `build` 10 分钟、`render`/`media`/`theme-inspect` 2 分钟、`inspect` 30 秒；OOM 降权是尽力而为，不是隔离；
 - 子进程与核心共享内存上限，所以档位只决定 `core.memory` 与 `GOMEMLIMIT`，不再有执行器池预算。
 
 由此带来的边界：一个失控的构建会拖慢同一容器里的 HTTP 请求，靠并发 1 与超时兜底；需要严格隔离时只能整机换档或改回多容器，这属于重新设计而不是配置项。

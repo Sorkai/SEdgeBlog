@@ -23,7 +23,7 @@ docker compose -p sedgeblog-go run --rm -T --no-deps core recover-account \
 
 ## 离线恢复
 
-仅在拥有服务器本地所有者访问权限时运行。常规 `reset-password` 仅更换密码，不移除动态口令或通行密钥。
+仅在拥有服务器本地所有者访问权限时运行。常规密码修改在「账号安全」页完成，只更换密码，不移除动态口令或通行密钥；忘记密码且没有可用会话时，按备份恢复与所有者接管流程处理，`recover-account` 本身不重设密码。
 
 ```sh
 docker compose -p sedgeblog-go run --rm -T --no-deps core recover-account \
@@ -63,6 +63,6 @@ docker compose -p sedgeblog-go run --rm -T --no-deps core recover-account \
 
 ## 验证边界
 
-`npx tsx --test tests/security.test.ts` 覆盖加密绑定、密钥轮换、TOTP 时间步与恢复码重放、挑战失败计数、并发消费、凭据变更竞争、完整管理中间件、CSRF、权限与会话版本、恢复锁及邮件不确定状态。WebAuthn 测试使用 EC P-256 生成的 COSE 公钥、登记 attestation 和签名，通过实际 SimpleWebAuthn 校验 Origin/RP/UV/challenge；这些测试不替代真实浏览器或设备的登记体验验收。生产 SMTP 与生产域名的设备验收需使用对应部署配置。
+`cd apps/core-go && go test ./internal/security` 覆盖加密绑定、密钥轮换、TOTP 时间步与恢复码重放、挑战失败计数、并发消费、凭据变更竞争、完整管理中间件、CSRF、权限与会话版本、恢复锁及邮件不确定状态。WebAuthn 测试使用 EC P-256 生成的 COSE 公钥、登记 attestation 和签名，通过实际 SimpleWebAuthn 校验 Origin/RP/UV/challenge；这些测试不替代真实浏览器或设备的登记体验验收。生产 SMTP 与生产域名的设备验收需使用对应部署配置。
 
-持久任务和恢复边界另由 `tests/task-authorization.test.ts`、`tests/collaboration.test.ts`、`tests/advanced-security-audit.test.ts` 覆盖：撤权前后不继续外部操作、各发布目标的修订隔离、RSS 与互动快照刷新、旧服务刷新和历史构建在离线确认后仍不自动复活。测试使用隔离数据库和受控外部请求钩子，不能替代生产服务的连通性验证。
+持久任务和恢复边界另由 `cd apps/core-go && go test ./internal/security ./internal/writing ./internal/operations ./internal/extensions` 与 `apps/admin/tests/*.test.ts` 共同覆盖：撤权前后不继续外部操作、各发布目标的修订隔离、RSS 与互动快照刷新、旧服务刷新和历史构建在离线确认后仍不自动复活。测试使用隔离数据库和受控外部请求钩子，不能替代生产服务的连通性验证。

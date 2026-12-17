@@ -13,7 +13,7 @@
 | 项目               | 现状                                                            | 目标                                                         |
 | ------------------ | --------------------------------------------------------------- | ------------------------------------------------------------ |
 | 镜像总数           | 6 个（`core`、`runner`、`executor`、`media`、`upload`、`node`） | **2 个**（`sedge-core`、`sedge-updater`）                    |
-| 常驻容器           | `core`、`controller`                                            | `core`（必需）、`updater`（可选，可独立启停，内存 < 20 MiB） |
+| 常驻容器           | `core`、`controller`                                            | `core`（必需）、`updater`（可选，可独立启停，限额 192 MiB，空闲约 16–46 MiB） |
 | 一次性执行器容器   | `build`、`render`、`media`、`inspect`、`upload`、`scan`         | **0 个**（全部收进 `core` 进程或按需子进程）                 |
 | Node 兼容核心      | 保留 `apps/server`、根目录 `Dockerfile`、双向接管/差分演练      | **彻底删除**                                                 |
 | 附件病毒扫描       | ClamAV `scan` 容器 + 策略/补扫表/前端页/契约                    | **彻底删除**                                                 |
@@ -57,7 +57,7 @@ flowchart LR
 | `build`   | 按需子进程（Node/Astro） |    1 |   10 min | `/data/tmp/build`      | 复用现有 `tools/executor-entry.ts` / `apps/site` 构建入口，用完即退出，不常驻 |
 | `render`  | 按需子进程（Node）       |    1 |    2 min | `/data/tmp/render`     | 后台预览与权威正文渲染，按需启动并退出（取消 `executor-warm` 常驻热实例） |
 | `media`   | 按需子进程（`sedge-image`） | 1 |    2 min | `/data/tmp/media`      | 复用 `cmd/sedge-image` 与 `internal/imageprocess` v2 协议    |
-| `inspect` | `core` 进程内 + `ffprobe` |    2 |     15 s | `/data/tmp/inspect`    | 拆出纯 Go `internal/mediaprobe` 做签名校验，音视频按需调 `ffprobe` |
+| `inspect` | `core` 进程内 + `ffprobe` |    2 |     30 s | `/data/tmp/inspect`    | 拆出纯 Go `internal/mediaprobe` 做签名校验，音视频按需调 `ffprobe` |
 | `upload`  | `core` 进程内            |    1 |   15 min | `/data/tmp/upload`     | 复用 `internal/uploadtask`，直读 `core` 已解密凭据，取消 Unix bridge 与 `upload.ext4` |
 
 所有子进程（`build`、`render`、`media`、`ffprobe`）统一遵循同一套进程托管规范：
@@ -99,12 +99,13 @@ flowchart LR
 
 改为一个极简常驻 Go 边车容器 **`sedge-updater`**（由原 `controller` 极度瘦身而来）：
 
-- **资源开销**：静态编译纯 Go 二进制 + 极简基础镜像（内置 `docker-cli` + `docker-compose-plugin` 或直接调用 Docker Engine API + 最小 compose 执行器），`mem_limit: 64m`、`GOMEMLIMIT=32MiB`、常驻 RSS **< 20 MiB**。
+- **资源开销**：静态编译纯 Go 二进制 + 极简基础镜像（`debian:bookworm-slim` + `docker-ce-cli` + `docker-compose-plugin`），`mem_limit: 192m`、`GOMEMLIMIT=64MiB`、`pids_limit: 128`。上线前压力实测：冷拉取峰值 45.59 MiB，缓存命中 16.17 MiB，0 OOM。初版 64 MiB 限额在 53 MiB 峰值下过紧，已按实测提额。
 - **挂载边界**：
   - `/var/run/docker.sock`（唯一挂 Docker socket 的容器）；
-  - `${SEDGE_ROOT}/updater-socket:/updater-socket`（与 `core` 通信的 Unix socket，不监听 TCP 端口）；
+  - `${SEDGE_ROOT}/updater-socket:/updater-socket`（与 `core` 通信的 Unix socket 与临时备份 token，不监听 TCP 端口）；
+  - `${SEDGE_ROOT}/updater-state:/updater-state`（更新任务状态与崩溃恢复历史，仅边车可见）；
   - `${SEDGE_COMPOSE_DIR}:/compose`（1Panel 编排目录，读写 `.env` 与读取 `docker-compose.yml`）；
-  - `${SEDGE_ROOT}/data:/data`（或通过 `core` 内部备份端点触发 SQLite 一致性备份落盘至 `/data/backups/`）。
+  - 不挂载 `/data`：SQLite 一致性备份通过 `core` 的 `/internal/backup` 端点完成。
 - **独立启停**：在 Compose 中 `core` 不设置 `depends_on: updater`；站长可随时 `docker compose stop updater` 或注释该服务，完全不影响博客运行。
 
 #### 完整更新与回滚流程
@@ -157,10 +158,10 @@ sequenceDiagram
 
 | 档位         | 适用主机内存 | `core` 内存上限 (`mem_limit`) | `GOMEMLIMIT` | `updater` 内存上限 | 说明                                                         |
 | ------------ | -----------: | ----------------------------: | -----------: | -----------------: | ------------------------------------------------------------ |
-| `compact`    |        2 GiB |                       768 MiB |      160 MiB |             64 MiB | 建议宿主开启 ≥ 1 GiB swap；构建/大图处理速度略慢但可正常使用 |
-| `standard`   |        4 GiB |                      1024 MiB |      256 MiB |             64 MiB | **个人博客默认推荐档**，空载 ~120 MiB，构建/图片峰值留有余量 |
-| `balanced`   |        8 GiB |                      1536 MiB |      384 MiB |             64 MiB | 充裕档，大图与 Astro 构建更宽裕                              |
-| `throughput` |       16 GiB |                      2048 MiB |      512 MiB |             64 MiB | 高配单机档                                                   |
+| `compact`    |        2 GiB |                       768 MiB |      160 MiB |            192 MiB | 建议宿主开启 ≥ 1 GiB swap；构建/大图处理速度略慢但可正常使用 |
+| `standard`   |        4 GiB |                      1024 MiB |      256 MiB |            192 MiB | **个人博客默认推荐档**，空载 ~120 MiB，构建/图片峰值留有余量 |
+| `balanced`   |        8 GiB |                      1536 MiB |      384 MiB |            192 MiB | 充裕档，大图与 Astro 构建更宽裕                              |
+| `throughput` |       16 GiB |                      2048 MiB |      512 MiB |            192 MiB | 高配单机档                                                   |
 
 校验与 `doctor` 策略：
 
@@ -183,7 +184,7 @@ sequenceDiagram
      - 不含 Docker CLI、不含 ClamAV、不含 `apps/server`。
 2. **`docker.cnb.cool/sorkai/sedgeblog/sedge-updater`**（`Dockerfile.updater`）：
    - 构建阶段（`go`）：编译极简 `sedge-updater` 二进制（无 CGO、无 SQLite 静态链接负担，因为备份通过 `core` 内部接口触发，或仅在需要时调用 `core` HTTP API）。
-   - 运行时阶段（`debian:bookworm-slim` 或 `alpine`）：仅包含 `ca-certificates`、`docker-cli`、`docker-compose-plugin` 和 `/usr/local/bin/sedge-updater`。常驻内存 < 20 MiB。
+   - 运行时阶段（`debian:bookworm-slim`）：仅包含 `ca-certificates`、`docker-ce-cli`、`docker-compose-plugin` 和 `/usr/local/bin/sedge-updater`。`mem_limit: 192m`、`pids_limit: 128`，实测冷拉取峰值 45.59 MiB、缓存命中 16.17 MiB。
 
 ### 3.2 极简 1Panel Compose 编排（示意）
 
@@ -203,7 +204,7 @@ services:
     security_opt: [no-new-privileges:true]
     pids_limit: 256
     mem_limit: ${SEDGE_CORE_MEMORY:-1024m}
-    cpus: '${SEDGE_CORE_CPUS:-2}'
+    cpus: '${SEDGE_CORE_CPU:-2}'
     environment:
       NODE_ENV: production
       ASTRO_TELEMETRY_DISABLED: '1'
@@ -249,20 +250,24 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    pids_limit: 64
-    mem_limit: 64m
+    pids_limit: 128
+    mem_limit: 192m
     cpus: '0.25'
     environment:
-      GOMEMLIMIT: 32MiB
+      GOMEMLIMIT: 64MiB
       GOMAXPROCS: '1'
       SEDGE_UPDATER_SOCKET: /updater-socket/updater.sock
       SEDGE_COMPOSE_DIR: /compose
       SEDGE_COMPOSE_PROJECT: sedgeblog-go
       SEDGE_CORE_HEALTH_URL: http://core:3000/health
       SEDGE_IMAGE_REPO: docker.cnb.cool/sorkai/sedgeblog/sedge-core
+      SEDGE_UPDATER_STATE: /updater-state
+      SEDGE_REGISTRY_USERNAME: ${SEDGE_REGISTRY_USERNAME:-}
+      SEDGE_REGISTRY_PASSWORD: ${SEDGE_REGISTRY_PASSWORD:-}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ${SEDGE_ROOT:?set installation root}/updater-socket:/updater-socket
+      - ${SEDGE_ROOT:?set installation root}/updater-state:/updater-state
       - ${SEDGE_COMPOSE_DIR:?set compose dir}:/compose
     tmpfs:
       - /tmp:rw,nosuid,nodev,size=16m,mode=1777
@@ -277,10 +282,11 @@ services:
 
 `$SEDGE_ROOT` 下保留：
 
-- `config/`：仅 `resources.yaml`、`targets.json`、`security-keyring.json`、`core-token.txt`（4 个文件）；
+- `config/`：仅 `resources.yaml`、`targets.json`、`security-keyring.json`（3 个文件）；
 - `data/`：SQLite 数据库、素材、备份、`/data/tmp/{build,render,media,inspect,upload}`；
 - `credentials/`：对象存储与搜索推送凭据；
-- `updater-socket/`：`core` 与 `updater` 通信的 Unix socket。
+- `updater-socket/`：`core` 与 `updater` 通信的 Unix socket 和临时备份 token；
+- `updater-state/`：更新任务状态与崩溃恢复历史（仅挂载给边车）。
 
 彻底删除：
 
@@ -437,11 +443,11 @@ services:
 
 ### 阶段 3：极简 CNB `updater` 边车
 
-**目标**：交付 < 20 MiB 的极简 `sedge-updater` 边车容器，打通 CNB 镜像仓库稳定版检查、更新前 SQLite 一致性备份、`.env` + `docker compose up -d core` 滚动更新与健康检查失败自动回滚。
+**目标**：交付限额 192 MiB 的极简 `sedge-updater` 边车容器，打通 CNB 镜像仓库稳定版检查、更新前 SQLite 一致性备份、`.env` + `docker compose up -d core` 滚动更新与健康检查失败自动回滚。
 
 **主要改动**：
 1. **极简 `sedge-updater` 服务（`apps/core-go/cmd/sedge-updater` + `internal/updater`）**：
-   - Unix socket HTTP/JSON API：`GET /v1/status`、`GET /v1/check`、`POST /v1/apply`；
+   - Unix socket HTTP/JSON API：`GET /v1/status`、`GET /v1/check`、`POST /v1/apply`、`GET /v1/runs/{id}`；
    - CNB Docker Registry v2 客户端：查询 `docker.cnb.cool/sorkai/sedgeblog/sedge-core` 的 `tags/list`，仅筛选 `vX.Y.Z` 稳定版本并按 SemVer 比较；
    - 更新编排引擎：单并发锁 → 调用 `core` 内部备份端点生成并校验 SQLite 一致性备份 → 记录旧镜像 ID 与旧 `.env` → `docker pull` 新镜像 → 原子更新 `.env` 并执行 `docker compose up -d core` → 轮询 `http://core:3000/health` → 超时/失败自动还原 `.env` 并切回旧镜像 ID 回滚。
 2. **`core` 与管理端接入**：
@@ -463,7 +469,7 @@ services:
   - 备份失败中止更新、pull 失败不改动 `.env`、`/health` 超时自动切回旧镜像 ID 回滚；
 - [ ] 本地 Docker Compose 集成实测：
   - 停掉 `updater` 后 `core` 独立启动与全部博客功能正常；
-  - 启动 `updater` 后常驻 RSS < 20 MiB；
+  - 启动 `updater` 后空闲 RSS 低于 64 MiB，冷拉取峰值低于 192 MiB 限额且 0 OOM；
   - 模拟正常版本升级（`v0.1.0` → `v0.1.1`）：备份落盘、`.env` 更新、容器切换、`/health` 通过；
   - 模拟坏镜像升级（健康检查失败）：自动回滚至旧镜像 ID 与旧 `.env`，`core` 恢复服务；
 - [ ] `.cnb.yml` 仅保留 `image-core` 与 `image-updater` 两条镜像发布作业，`npm run check:format` 通过；
@@ -475,5 +481,6 @@ services:
 ## 7. 确认与实施结果
 
 1. 方案已于 2026-11-30 确认，并按 **阶段 1 → 阶段 2 → 阶段 3** 顺序完成，每阶段跑完验证门禁再进入下一阶段。
-2. 与提案的两处偏差（均已落地，正文按最终实现描述）：更新边车从「3 个镜像」收敛为 2 个，`build`/`render`/`media`/`inspect`/`upload` 全部进 `core`；内存门槛从 8 GiB 硬拒绝改为 2/4/8/16 GiB 只警告。
-3. 收尾与首轮 CI 期间补修的缺陷（执行器错误码优先级、安装目录/`.env` 属主、`go.mod` 残留依赖、执行器工作目录、`theme-inspect` 入队类型、Node 版本校验范围、备份代码清单，以及四处 CI 配置问题）逐条记在[证据](evidence/core-runtime-consolidation-2026-11-30.md)第 5、5b 节。
+2. 与提案的两处结构偏差（均已落地，正文按最终实现描述）：更新边车从「3 个镜像」收敛为 2 个，`build`/`render`/`media`/`inspect`/`upload` 全部进 `core`；内存门槛从 8 GiB 硬拒绝改为 2/4/8/16 GiB 只警告。
+3. 上线前审计把 `sedge-updater` 从 64 MiB/64 PIDs 提到 `192m`/128 PIDs（冷拉取峰值 45.59 MiB，64m 会在拉取时 OOM），并新增独立的 `updater-state` 挂载；正文已按最终实现更新。
+4. 收尾与首轮 CI 期间补修的缺陷（执行器错误码优先级、安装目录/`.env` 属主、`go.mod` 残留依赖、执行器工作目录、`theme-inspect` 入队类型、Node 版本校验范围、备份代码清单，以及四处 CI 配置问题）逐条记在[证据](evidence/core-runtime-consolidation-2026-11-30.md)第 5、5b 节。

@@ -43,7 +43,7 @@ secrets:
     file: .local/keys/security-keyring.json
 ```
 
-当前 [Compose](../compose.go.yml) 使用独立 `storage_credentials` 卷挂载 `/storage-secrets`，并把文件设置为 `/storage-secrets/credentials.json`。该目录由核心的 `node` 用户写入；秘密文件以 0600 权限原子替换并刷盘。不要把该卷合并进 `/data` 或素材目录。非 Compose 默认文件位于数据库目录的上级 `keys/storage-secrets.json`，同样不能位于数据或素材备份范围内。
+当前 [Compose](../compose.go.yml) 把宿主 `$SEDGE_ROOT/credentials` 绑定挂载到 `/storage-secrets`，文件路径为 `/storage-secrets/credentials.json`。该目录必须属于 `1000:1000`，与核心容器用户一致；秘密文件以 0600 权限原子替换并刷盘。不要把该目录合并进 `/data` 或素材目录。非 Compose 默认文件位于数据库目录的上级 `keys/storage-secrets.json`，同样不能位于数据或素材备份范围内。
 
 并发凭据更新通过短期锁文件保护；进程异常退出后若遗留 `.lock`，先确认没有存活写入进程，再由运维移除该文件。不要删除凭据正文或 keyring 来解决锁冲突。凭据轮换会生成新引用；云端废止旧密钥前，应先核对仍绑定旧修订的任务。
 
@@ -74,7 +74,7 @@ S3 能力回执绑定策略修订、地址身份和当前服务端凭据指纹�
 
 ## 本轮验证记录
 
-`tests/storage-policies.test.ts` 覆盖固定绑定、角色/类型/禁用、加密文件与环境引用、幂等修订、SSRF、断点恢复、未知完成核对、S3 实际 SDK 的本地 TLS 协议和条件头、凭据变更使能力回执失效、API 的近期验证门槛。原素材回归同时保留。
+`cd apps/core-go && go test ./internal/storage ./internal/assets ./internal/uploadtask` 覆盖固定绑定、角色/类型/禁用、加密文件与环境引用、幂等修订、SSRF、断点恢复、未知完成核对、S3 实际 SDK 的本地 TLS 协议和条件头、凭据变更使能力回执失效、API 的近期验证门槛。原素材回归同时保留。
 
 2026-09-06 的隔离 OSS 新 adapter 唯一合成对象测试通过了桶只读状态、分片写入、归属与完整摘要、防覆盖拒绝、冲突后摘要、归属清理、源站 404 和已记录分片清理。公共 `https://img.kai233.top` 对新探针 HEAD 返回 404，公开交付检查失败；新旧代码均以同一公开 baseURL、`sorkai` 前缀和对象键拼接，未修改域名、桶或 CDN 配置。脱敏诊断保存在本机被忽略的 `.local/storage-e2e/latest-oss-proof.json`，不把源站删除当成 CDN 缓存已清空。
 

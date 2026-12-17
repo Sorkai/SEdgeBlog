@@ -2,6 +2,17 @@
 
 ## 2026-11-30
 
+### 文档全面对齐两镜像现状
+
+以当前代码为准重新核对全部活跃文档，修掉合并后仍残留的旧命令、旧路径与旧数字：
+
+- **命令**：恢复统一为 `sedge restore`（含 `--assets-source`），不再引用已删除的 `npm run restore` 与 `tools/manage.ts`；文章导入统一为 `sedge import-halo`，`npm run import:halo` 随 TS 导入器删除；扩展测试改为 `go test ./internal/extensions ./internal/notifications`。
+- **测试引用**：安全、存储、扩展、模板文档不再指向已删除的 `tests/security.test.ts`、`tests/storage-policies.test.ts`、`tests/extensions-*.test.ts`、`tests/templates.test.ts`，改指对应 Go 包。
+- **架构描述**：构建/预览统一写成 `core` 内按需 Node 子进程，去掉“独立 runner / 主题构建服务 / 独立 worker / Node 兼容恢复”；搜索推送、AI 操作、恢复流程不再假定 Node 核心存在。
+- **数字与路径**：边车统一为 `192m` / 128 PIDs / `GOMEMLIMIT=64MiB`，并写明冷拉取 45.59 MiB 的实测依据；搜索凭据容器路径改为 `/storage-secrets/search`，发布目标改为 `$SEDGE_ROOT/config/targets.json`；资源配置补充三个新环境变量。
+- **门禁与导航**：`docs/release-acceptance-ledger.md` 按 CNB 六流水线、两镜像、单核冒烟与在线更新实机演练重写；`docs/README.md` 区分当前文档与历史设计；`docs/installation-console-design.md` 改写为源码本机控制台；安装契约、主题契约、AI 契约和工具链计划补充历史边界说明。
+- **AI 技能**：`integrations/ai` 由“十个技能（含更新）”改为九个技能；素材与诊断技能去掉扫描描述，技能摘要同步重算。
+
 ### 核心运行时合并：6 镜像 → 2 镜像
 
 一次破坏性重构，按[核心运行时合并设计](docs/core-runtime-consolidation-design.md)执行，证据见[本轮记录](docs/evidence/core-runtime-consolidation-2026-11-30.md)。生产路线从「核心 + 控制器 + 五类一次性执行器」收敛为「`sedge-core` + 可选 `sedge-updater`」：`build`、`render`、`media`、`inspect`、`upload` 全部在 `core` 进程内执行。
@@ -12,7 +23,7 @@
 
 **数据库**：`LatestGoSchema = 1` 单步建表。`go_executor_tasks` 去掉 `executor_digest`、`epoch`、`fence`、`lease`（同进程内没有跨容器租约要防）；`asset_sources` 去掉 `scan_state`、`scan_version`。回执与任务终态语义保留，但**旧版本库不再支持原地升级**，跨版本只能按备份恢复。
 
-**更新器**（`cmd/sedge-updater` + `internal/updaterhost`）：Unix socket 上四个接口（`/v1/status`、`/v1/check`、`/v1/apply`、`/v1/runs/{id}`）。流程是 Registry v2 Bearer 换 token 查 `vX.Y.Z` → 调核心 `/internal/backup` 取 SQLite 一致性备份（共享凭据 `X-Sedge-Updater-Token`，常数时间比较）→ 原子改写 `compose/.env` 的 `SEDGE_CORE_IMAGE` 一行并留 `.env.bak` → `docker compose up -d core` → 90 秒内轮询 `/health` → 失败恢复旧 `.env` 与旧镜像。边车 64 MiB、0.25 vCPU，`core` 不 `depends_on` 它。信任边界从「客户端验签」变成「谁能推 CNB 仓库的稳定标签」。
+**更新器**（`cmd/sedge-updater` + `internal/updaterhost`）：Unix socket 上四个接口（`/v1/status`、`/v1/check`、`/v1/apply`、`/v1/runs/{id}`）。流程是 Registry v2 Bearer 换 token 查 `vX.Y.Z` → 调核心 `/internal/backup` 取 SQLite 一致性备份（共享凭据 `X-Sedge-Updater-Token`，常数时间比较）→ 原子改写 `compose/.env` 的 `SEDGE_CORE_IMAGE` 一行并留 `.env.bak` → `docker compose up -d core` → 90 秒内轮询 `/health` → 失败恢复旧 `.env` 与旧镜像。边车限额 `192m` / 128 PIDs、`GOMEMLIMIT=64MiB`（上线前实测冷拉取峰值 45.59 MiB，初版 64m 过紧已提额），`core` 不 `depends_on` 它。信任边界从「客户端验签」变成「谁能推 CNB 仓库的稳定标签」。
 
 **资源档位**（`internal/resources`）：`compact`/`standard`/`balanced`/`throughput` 对应 2/4/8/16 GiB 宿主，`core.memory` 768/1024/1536/2048 MiB。`resources generate|compose|check|doctor` 四条命令；内存、swap、CPU 不足**只打印 `[WARN]` 并以 0 退出**，只有 YAML 非法、字段缺失、`goMemoryTarget >= core.memory`、目录不可写才返回非零。拒绝安装会让 2 GiB 机器永远起不来，而真实瓶颈通常是 swap 而不是硬上限。
 

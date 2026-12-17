@@ -9,7 +9,7 @@
 | 设置                            | 用途                           | 默认或要求                                                      |
 | ------------------------------- | ------------------------------ | --------------------------------------------------------------- |
 | `SEDGE_FFPROBE`                 | 音视频容器和编码检查           | 镜像内自动发现 `/usr/bin/ffprobe`                               |
-| `SEDGE_ASSET_STORAGE_MAX_BYTES` | 原件、产物和上传预留的存储配额 | 10 GiB                                                          |
+| 存储配额                        | 原件、产物和上传预留的总量     | 固定 10 GiB，当前没有环境变量覆盖                               |
 | `SEDGE_ASSET_AVIF`              | 可选 AVIF 响应图片             | 默认关闭；明确设置 `1` 后启用                                   |
 | `SEDGE_ADMIN_ORIGIN`            | 检查媒体来源与管理域隔离       | 应配置实际管理端来源                                            |
 | `OSS_*`                         | 服务端 OSS 连接和公开媒体来源  | 沿用媒体配置，凭据只在后端读取                                  |
@@ -24,7 +24,7 @@
 
 ## 远端结果和恢复
 
-产物身份包含规范化配方、原始摘要和 Sharp/libvips 版本。远端 key 一经预留不再换随机地址，也不会覆盖已有对象。登记为可用前核对对象归属、类型、长度、全文摘要和交付响应头。附件的独立 HTTPS 媒体来源必须提供匹配的 `Content-Type`、`X-Content-Type-Options: nosniff`；PDF 还必须提供下载响应。无法确认这些响应时保留错误或待核对状态，不自动修改 Bucket/CDN 设置。
+产物身份包含规范化配方、原始摘要和内置 `sedge-image`（libvips）版本。远端 key 一经预留不再换随机地址，也不会覆盖已有对象。登记为可用前核对对象归属、类型、长度、全文摘要和交付响应头。附件的独立 HTTPS 媒体来源必须提供匹配的 `Content-Type`、`X-Content-Type-Options: nosniff`；PDF 还必须提供下载响应。无法确认这些响应时保留错误或待核对状态，不自动修改 Bucket/CDN 设置。
 
 - 接收中断：重新选择原文件；客户端按服务端 receipt 跳过已核对分片。
 - 原文件检查失败：取消该上传后重新导出并选择文件。
@@ -37,19 +37,28 @@
 仅数据库备份不能单独恢复本机素材。包含素材登记的 `.sqlite` 备份必须同时提供与该恢复点匹配的素材目录，或改用完整 `.tar.gz` 备份。命令在创建目标数据库前逐项校验素材长度和 SHA-256；缺少或损坏文件会拒绝恢复，目标素材目录必须尚不存在。
 
 ```sh
-npx tsx tools/manage.ts restore --source /path/to/backup.sqlite --destination /path/to/new-directory/blog.sqlite --assets-source /path/to/matching/assets
+sedge restore --source /path/to/backup.sqlite \
+  --destination /path/to/new-directory/blog.sqlite \
+  --assets-source /path/to/matching/assets
+```
+
+容器部署在编排目录执行（核心必须停止）：
+
+```sh
+docker compose -p sedgeblog-go run --rm -T --no-deps core restore \
+  --source=/data/backups/<备份文件> --destination=/data/restore-check
 ```
 
 素材复制后再次核对完整性，并进入相同的登录安全检查流程。不要用后续修改过的素材目录替代备份所对应的文件集合。
 
 ## 验证记录
 
-`apps/core-go/internal/assets` 的测试覆盖原件保留、EXIF 去除、方向校正、旋转后裁剪、动画帧、尺寸上限、分片重开与摘要、会话撤销、并发分片、权限、结果未知核对、归档同步与完整备份恢复；`internal/mediaprobe` 覆盖真实 ffprobe 探测。
+`apps/core-go/internal/assets` 的测试覆盖原件保留、EXIF 去除、方向校正、旋转后裁剪、动画帧、尺寸上限、分片重开与摘要、会话撤销、并发分片、权限、结果未知核对、归档同步与完整备份恢复；`internal/mediaprobe` 覆盖真实 ffprobe 探测；`internal/uploadtask` 覆盖断点续传、凭据隔离与私网 S3 策略。
 
 ffprobe 对 H.264 MP4、VP9 WebM 返回可播放，对 MPEG-4 Part 2 MP4 返回仅下载。
 
 同日 Linux arm64/Node 24.20 独立容器（无网络、只读根文件系统、1 GiB 内存、2 CPU）完成实际子进程处理。1600×1000 随机纹理图的 WebP 组耗时 485 ms、峰值 140,880 KiB；AVIF 组耗时 2,268 ms、峰值 200,264 KiB。CPU 超时和 RSS 超阈值子进程均被终止。该基准属于本次 Linux arm64 容器环境，不代表生产服务器吞吐量；AVIF 默认仍关闭。
 
-同日还以唯一测试对象运行实际 OSS 链路：JPG 全尺寸及 480/960/1000 宽 WebP 共四份产物均通过公开 GET、对象归属和全文 SHA-256 核对，私有原件连同四份产物进入完整备份，隔离恢复后五份文件摘要一致；关闭隔离数据库且未运行该数据的核心服务时，四个公开 URL 继续可读。测试对象随后逐个核对归属后删除，备份保留在本机隔离验收目录。此次实测修复了 OSS SDK 对不足 100 KiB 文件调用无 checkpoint 的完成回调兼容问题。当前媒体域图片响应不含 `nosniff`；经过 Sharp 重新编码的图片可用，音视频/PDF 的交付仍必须通过附件响应检查，不能把图片结果作为附件交付证明。
+同日还以唯一测试对象运行实际 OSS 链路：JPG 全尺寸及 480/960/1000 宽 WebP 共四份产物均通过公开 GET、对象归属和全文 SHA-256 核对，私有原件连同四份产物进入完整备份，隔离恢复后五份文件摘要一致；关闭隔离数据库且未运行该数据的核心服务时，四个公开 URL 继续可读。测试对象随后逐个核对归属后删除，备份保留在本机隔离验收目录。此次实测修复了 OSS SDK 对不足 100 KiB 文件调用无 checkpoint 的完成回调兼容问题。当前媒体域图片响应不含 `nosniff`；经过 `sedge-image` 重新编码的图片可用，音视频/PDF 的交付仍必须通过附件响应检查，不能把图片结果作为附件交付证明。
 
 同日仅数据库恢复 CLI 的隔离专项检查覆盖：缺少 `--assets-source` 时在创建数据库前拒绝；源文件摘要不符时同样拒绝；提供匹配原件与派生文件后，两份文件长度和 SHA-256 完全一致，恢复锁保持开启，原素材任务取消。该检查没有访问生产数据库或对象存储。

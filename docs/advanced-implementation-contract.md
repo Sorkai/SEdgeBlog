@@ -2,6 +2,8 @@
 
 2026-09-06，用户已授权完整开发，取代上一轮文档的“仅设计”执行状态。功能范围与验收以 advanced-capabilities-spec.md 为准。
 
+> 历史实施契约：文中 `server/src/*`、`worker.ts` 与扫描接口属于已删除的 Node 兼容核心；当前实现全部在 `apps/core-go`，行为见[进阶操作](advanced-operations.md)。
+
 ## 共享边界
 
 - Root 负责 app.ts、db.ts、worker.ts、archive.ts、accounts.ts、content.ts、writing.ts/writing-routes.ts、operations、所有 package.json/lock、contracts/index.ts、路由和主导航集成；其余模块不得直接修改这些共享文件。

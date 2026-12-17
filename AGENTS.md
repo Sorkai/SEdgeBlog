@@ -39,7 +39,7 @@ AI 操作能力入口为 `docs/ai-operations-guide.md` 与 `integrations/ai/READ
 
 ## 仓库维护与协作
 
-- 目录归属、命令和验证矩阵以 `CONTRIBUTING.md` 为准。文档入口维护在 `docs/README.md`，当前计划与进度保持简短；历史原文与证据保留来源和日期。
+- 目录归属、命令和验证矩阵以 `CONTRIBUTING.md` 为准。文档入口维护在 `docs/README.md`，当前计划与进度保持简短；历史原文与证据保留来源和日期。文档中的镜像数量、CLI 命令、容器路径与测试入口必须与当前代码一致；合并或删除组件后同步清理“独立 runner”“Node 兼容恢复”等旧描述。
 - 编辑前核对本目录 Git、运行服务和未提交变更；并行工作先冻结契约和文件归属，由集成者协调共享 schema、锁文件与迁移。不能因分工复制第二套接口。
 - 界面变更先读 `DESIGN.md`；文档面向对应操作者，测试结果放证据或交接，不把实现阶段写进读者界面。
 - 源码、锁文件、主题许可与测试 fixture 入库；本机配置、数据库、备份、镜像、主题 ZIP 和缓存不入库。`.gitignore` 不保护已跟踪文件，提交前执行 `npm run check:repository`、`npm run check:private` 与 `git diff --check`。

@@ -41,7 +41,7 @@ const { page } = Astro.props as { page: ThemePageModel };
 
 正式页面先持久化访客令牌。留言提交前保存完整 operation 和原始字段，未知结果先查询回执，仅在明确不存在时发送同一 operation；喜欢使用原 operation 和 sequence 重试，避免把已成功的操作反转。浏览器存储不可用时禁止无法恢复的提交；已确认收到的留言不会再次发送。
 
-验证命令：`npm run check -w @sedge/theme-sdk`；组件协议测试为 `tests/theme-sdk.test.ts`，站点集成测试为 `tests/theme-site.test.ts` 和 `tests/render-site.test.ts`；模板 XSS 扫描为 `node tools/check-theme-xss.mjs`，回归为 `tests/theme-xss-lint.test.ts`。独立主题的创建、打包及构建配置见[主题开发指南](../../docs/theme-development.md)与[主题构建服务](../../docs/archive/theme-builder.md)。
+验证命令：`npm run check -w @sedge/theme-sdk`；组件协议与站点集成测试为 `tests/theme-site.test.ts`、`tests/theme-comments.test.ts` 和 `tests/render-site.test.ts`；模板 XSS 扫描为 `node tools/check-theme-xss.mjs`，回归为 `tests/theme-xss-lint.test.ts`。独立主题的创建、打包及构建配置见[主题开发指南](../../docs/theme-development.md)。
 
 ## 分享、热度与面包屑
 
@@ -113,4 +113,4 @@ PWA 由宿主在公开构建时生成，主题不注册自己的 Service Worker�
 
 `Subscription page={page}` 适合放在页脚，只在冻结快照包含 `subscription` 能力时展示。服务端仅为已启用且已配置的邮件功能发布此能力。读者提交后仍须通过邮件确认，确认后才接收通知。表单提交前在当前标签页会话存储中保存完整操作，未知结果保留原邮箱和操作编号供重试；预览不读取该记录也不发请求。该记录不进入静态产物。确认和退订使用核心提供的一次性链接页面。
 
-扩展集合、分类父子聚合、PWA 与预览隔离验证见 `tests/extensions-site.test.ts`；挂载去重与订阅未知结果测试见 `tests/theme-sdk.test.ts`。
+扩展集合、分类父子聚合、PWA 与预览隔离验证见 `tests/extensions-site.test.ts`；挂载去重与订阅未知结果测试见 `tests/theme-site.test.ts`。

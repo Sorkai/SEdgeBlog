@@ -1,5 +1,17 @@
 # SEdgeBlog 执行进度
 
+> 本文按时间倒序记录各轮实施过程与验证结果。2026-11-30 之前的拓扑（Node 兼容核心、控制器、一次性执行器、ClamAV、TUF 更新）已删除，相关段落只作历史记录；当前状态以[开发交接](docs/codex-handoff.md)和[核心运行时合并设计](docs/core-runtime-consolidation-design.md)为准。
+
+## 文档全面对齐（2026-11-30）
+
+以当前两镜像代码为准复核全部活跃文档，修正合并后残留的旧命令、旧路径与旧数字：
+
+- **命令**：恢复统一为 `sedge restore`（`--assets-source` 用于纯库恢复），删除 `npm run restore`、`tools/manage.ts`；文章导入统一为 `sedge import-halo`，`npm run import:halo` 随 TS 导入器删除；扩展与安全测试改指 `go test ./internal/...`。
+- **架构**：构建/预览改为 `core` 内按需 Node 子进程；去掉“独立 runner / 主题构建服务 / 独立 worker / Node 兼容恢复”；AI 文档明确系统更新不属于 AI 操作目录。
+- **数字与路径**：边车统一为 `192m`/128 PIDs/`GOMEMLIMIT=64MiB`，附冷拉取 45.59 MiB 实测；搜索凭据容器路径 `/storage-secrets/search`；发布目标 `$SEDGE_ROOT/config/targets.json`；资源配置补三个请求相关环境变量。
+- **门禁**：重写[上线验收账本](docs/release-acceptance-ledger.md)（CNB 六流水线、两镜像、单核冒烟、225 项单测、在线更新实机演练）；[文档导航](docs/README.md)区分当前文档与历史设计；[安装控制台设计](docs/installation-console-design.md)改写为源码本机调试入口。
+- **AI 技能**：`integrations/ai` 由十个技能（含更新）改为九个；素材与诊断技能去掉扫描描述，摘要同步重算。
+
 ## 核心运行时合并（2026-11-30）
 
 按[核心运行时合并设计](docs/core-runtime-consolidation-design.md)一次做完，三个阶段按依赖顺序推进，中间不停机。证据与未覆盖边界见[本轮记录](docs/evidence/core-runtime-consolidation-2026-11-30.md)。

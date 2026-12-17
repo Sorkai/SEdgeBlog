@@ -1,5 +1,7 @@
 # 工具链与依赖升级方案
 
+> **历史记录（2026-11-23）**：本文记录当轮依赖升级，不描述当前架构。文中“六个 Dockerfile”、`apps/server`、hono、sigstore/TUF、`tests/security.test.ts` 等基线已随 2026-11-30 的运行时合并删除或改写；具体 Node 测试文件不再存在，不要照抄执行。当前依赖以 `package.json`、`apps/core-go/go.mod` 与 `npm run verify` / `npm run verify:go` 为准。两镜像拓扑见[核心运行时合并设计](core-runtime-consolidation-design.md)。
+
 核对时间：2026-11-23。基线 `c4da6a1/main`。本文先给方案，批次 A 已按方案执行，执行结果与偏差写在对应小节。
 
 ## 执行状态
@@ -316,7 +318,7 @@ node tools/generate-dependency-licenses.mjs
 
 `docs/release-readiness.md` §4 的 12 项里，只有两项属于「代码已就绪、缺真实执行」：
 
-- 搜索推送三条通道各跑一次真实请求（需站长凭据放 `/credentials/search`）；
+- 搜索推送三条通道各跑一次真实请求（需站长凭据放 `$SEDGE_ROOT/credentials/search`）；
 - 后台「搜索推送」页的浏览器实拍。
 
 其余（真实内容导入、域名切换、云存储实云、备份/SMTP/AI/Passkey、历史部署撤回、目标机压力、Claude Code 客户端、在线更新发行源、历史计数写入、最终授权）都需要环境或授权，不在本方案的修改范围内。依赖升级不会让它们前进一步，也不会让它们后退一步。

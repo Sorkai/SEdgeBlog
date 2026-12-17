@@ -2,6 +2,8 @@
 
 2026-09-06。用户已要求开始开发，基线a3c9582，主库一致备份35条内容/31选定；实现依据multi-storage-design.md。当前共享接口由Root统一维护。
 
+> 历史契约校正：文中“不可信 runner”“静态预览”指已删除的独立主题构建服务。当前主题由 `core` 内按需 Node 子进程构建，`sourcePath` 仍不进入主题构建输入；其余存储接口与行为保持。
+
 ## 共享接口
 
 - 类型位于packages/contracts/src/storage.ts。StoragePolicyBinding为policyId/policyRevision/driver/identity；策略修订不可变，任务固定绑定，不跟随默认位置变化。
@@ -12,7 +14,7 @@
 - Root给AssetUploadSchema增加可选storagePolicyId，AssetItem/AssetVersion增加storagePolicyId/storageName/deliveryMode；AssetVersion新增版本交付信息可选，保留ready代表可用于写作，local文案必须“已保存，待随站发布”。
 - 显式转存POST /api/admin/assets/:id/versions/:versionId/transfer {operationId,storagePolicyId} => {data:AssetJob}，Root负责；生成新版本地址，不自动改旧文章。
 - 本地URL格式 /_media/<versionId>/<fileId>.<ext>，PDF使用 /_media/<versionId>/pdf/<fileId>.pdf。源路径仍为versions/...；服务端鉴权GET /_media/*供后台图片读取，所有权/共享权限复核，不允许原件、扫描前或未知文件。公开与预览在构建中复制到同路径。Root负责核心路由与资产状态。
-- ContentBundle新增可选localAssets: BundledAssetFile[]，Root负责从选定内容和发布设置提取实际引用。sourcePath只存在受保护冻结包；publisher发给不可信runner前移除sourcePath。构建后可信合并，使用buildRelease(bundle,directory,{assetRoot?})第三可选参数。旧调用兼容，无本地素材时不要求root；有素材且无法验证根/路径时拒绝构建。
+- ContentBundle新增可选localAssets: BundledAssetFile[]，Root负责从选定内容和发布设置提取实际引用。sourcePath只存在受保护冻结包；发布器在主题构建前移除sourcePath。构建后可信合并，使用buildRelease(bundle,directory,{assetRoot?})第三可选参数。旧调用兼容，无本地素材时不要求root；有素材且无法验证根/路径时拒绝构建。
 - publisher任务负责packages/publisher/src/bundled-assets.ts及storage-preflight.ts，导出preflightArtifact(directory,targets): Promise<DeploymentCapacityReport[]>；targets使用现有DeploymentTarget。report指纹绑定产物清单及配额。本机最终产物预算160MiB/15000文件/25MiB单文件，ZIP96MiB由实际打包路径检查，不能盲目提高。EO按25,000,000字节保守单文件值；共享余量默认unknown并发出warning（含localAssets时）。本轮不启用高于现有本机预算的CF付费提额。
 - Root负责worker在所有目标外部写入前持久保存预检，阻止known hard limits；发布记录GET /api/admin/releases/:id/capacity => {data:{reports,acknowledged}}，POST /:id/capacity/acknowledge {operationId,fingerprints:string[]} =>同上，需要content.publish+对应发布授权。有新warning的定时/自动任务停在等待处理，不能后台自动确认。
 - admin任务消费以上API实现存储管理页、上传选择、转存及发布容量风险。Root负责核心集成；修改API需先发消息对齐，不各自猜接口。
@@ -24,4 +26,4 @@
 - 后台任务：apps/admin、必要局部样式/测试。不得改共享contracts；源码路径以此契约为准。
 - Root：共享契约、数据库调用点、素材处理/转存/引用闭包、app/worker/恢复、站点URL支持，依赖安装与最终联调验收。
 
-代码修改在隔离数据库验收，主核心暂停到升级完成。已有runner和静态预览保留；不部署真实文章、不改桶策略、不用EO临时桶冒充素材COS。新COS/AWS S3测试凭据尚待用户提供，继续其他实现，不虚构实云结果。
+代码修改在隔离数据库验收，主核心暂停到升级完成。已有发布产物和静态预览保留；不部署真实文章、不改桶策略、不用EO临时桶冒充素材COS。新COS/AWS S3测试凭据尚待用户提供，继续其他实现，不虚构实云结果。

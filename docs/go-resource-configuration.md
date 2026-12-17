@@ -11,7 +11,7 @@
 | `balanced`   |    8 GiB |         1536 MiB |      384 MiB |      256 | 大图与 Astro 构建更宽裕                       |
 | `throughput` |   16 GiB |         2048 MiB |      512 MiB |      512 | 高配单机                                      |
 
-`auto` 取能放下的最高档；都放不下时退回 `compact`，不拒绝安装。
+`auto` 取能放下的最高档；都放不下时退回 `compact`，不拒绝安装。四个档位的 `updater` 配额统一为 192 MiB / 0.25 CPU；实测冷拉取峰值 45.59 MiB、缓存命中 16.17 MiB，192 MiB 是上限而不是常驻占用。
 
 ## 生成与检查
 
@@ -38,7 +38,7 @@ sedge resources compose --source=/run/config/resources.yaml
 
 - `sedge resources doctor`、`tools/install/install.py` 与 `tools/deploy/prepare-hosted.sh` 检测到内存低于档位建议、未开启 swap 或 CPU 核数较少时，只输出醒目 `[WARN]` 并继续执行，退出码保持 0；
 - 只有 YAML 语法非法、必填字段缺失、目录不可写、`goMemoryTarget >= core.memory` 这类真实配置错误才返回非零；
-- 容器内存上限始终由 `compose.go.yml` 的 `mem_limit` 决定；环境变量 `SEDGE_CORE_MEMORY` / `SEDGE_CORE_CPU` / `SEDGE_GO_MEMORY_TARGET` 只作为同一份 YAML 的回填值，改档位时两者一起改。
+- 容器内存上限始终由 `compose.go.yml` 的 `mem_limit` 决定；环境变量 `SEDGE_CORE_MEMORY` / `SEDGE_CORE_CPU` / `SEDGE_GO_MEMORY_TARGET` / `SEDGE_CORE_MAX_REQUESTS` / `SEDGE_CORE_REQUEST_TIMEOUT` / `SEDGE_CORE_READ_HEADER_TIMEOUT` 只作为同一份 YAML 的回填值，改档位时两者一起改。
 
 ## 字段
 
@@ -60,7 +60,7 @@ database:
   busyTimeout: 5s
 
 updater:
-  memory: 64MiB          # 边车配额；不启用在线更新时保留默认值
+  memory: 192MiB         # 边车限额；不启用在线更新时保留默认值
   cpu: 0.25
 ```
 

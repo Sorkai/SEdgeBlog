@@ -93,7 +93,7 @@ grant_type=refresh_token&refresh_token=<refresh_token>&client_id=cnb_cli
 | 只改 Go 代码 | `go-core` + `image-core` + `image-updater` | 约 4m50s |
 | 改前端代码 | `validate` 全跑 + `go-core` + `browser-e2e` + `image-core` | 约 4m50s |
 
-**`validate` 的 stage 分两组**：仓库规则、隐私扫描、依赖审计、许可清单、AI 技能包、格式检查**总是**跑（它们读整个仓库或锁文件，与改动类型无关，合计十几秒）；tsc、ESLint、主题 XSS、223 项单测、两个前端构建、分包预算只在 `paths-web` 命中时跑。
+**`validate` 的 stage 分两组**：仓库规则、隐私扫描、依赖审计、许可清单、AI 技能包、格式检查**总是**跑（它们读整个仓库或锁文件，与改动类型无关，合计十几秒）；tsc、ESLint、主题 XSS、225 项单测、两个前端构建、分包预算只在 `paths-web` 命中时跑。
 
 **镜像按技术栈分三组**，按各 Dockerfile 的 COPY 指令维护。合并成两个镜像后只剩两条构建流水线：
 

@@ -17,7 +17,7 @@
 见[本轮证据](evidence/core-runtime-consolidation-2026-11-30.md)。摘要：
 
 - `npm run check:repository && npm run check:private && npm run check:ai` 通过；
-- `npm run check && npm run lint && npm run check:themes && npm test` 通过（根 136 项、后台 87 项）；
+- `npm run check && npm run lint && npm run check:themes && npm test` 通过（根 136 项、后台 89 项，合计 225）；
 - `npm run build -w @sedge/admin && npm run check:bundles && npm run build -w @sedge/site` 通过；
 - `npm run verify:go` 通过（`go vet` + `go test -race`）；
 - `npm run check:format && npm run check:dependency-licenses` 通过；
@@ -25,9 +25,8 @@
 
 ### 未在本轮完成
 
-- `npm run test:go:native` 需要本机 libvips；在 macOS 上未安装，留给 Linux/CI。
-- `tests/go-production-stack.py` 需要本机 Docker；本轮重写为单核容器冒烟，未实际构建镜像。
-- 在线更新的真实升级/回滚需要私有仓库中的两个稳定标签（`v0.1.0` → `v0.1.1`），本轮只做单元与编排验证。
+- `npm run test:go:native` 与 `tests/go-production-stack.py` 已在补充轮的 Docker Linux 环境执行通过；macOS 本机仍缺 libvips。
+- 在线更新的真实升级/回滚需要私有仓库中的两个稳定标签（`v0.1.0` → `v0.1.1`），目前只做单元、编排与限额压测。
 - 目标 Linux 主机的 2/4/8/16 GiB 实机矩阵与 24 小时负载未执行。
 
 ### 已知取舍
@@ -36,10 +35,15 @@
 - 上传失败不再保留加密凭据；进程重启后重试靠远端 `Inspect` 与 checkpoint 幂等，而不是恢复密文。
 - 主题运行时摘要由镜像构建时写入 `tools/runtime-digest.txt`；本地开发首次启动会调用 Node 计算一次。
 
-## 补充轮：上线前全栈审计与质量加固（2026-11-30，分支 `audit/post-consolidation-hardening`）
+## 补充轮：上线前全栈审计与质量加固（2026-11-30，已合入 `main`）
 
 - 完成面向正式上线的六大领域深审与分批加固，详见[上线前审计与部署就绪报告](evidence/pre-launch-audit-2026-11-30.md)。
-- 核心加固成果：`sedge-core` 裁剪至 1.56 GB（-395.5 MB）、`sedge-updater` 提额至 `192m`/`128` PIDs 并隔离 `/updater-state`、补齐 `sedge recover-account` 离线恢复解锁命令、补齐 `uploadtask` 与 `Updates.vue` 回归测试、修复容器全量备份与纯库恢复内置主题重物化、清理架构瘦身死脚本与过时 `.env.example`；全量单测、原生 Go 测试、Playwright E2E 与双路径容器灾备实测通过。
+- 核心加固成果：`sedge-core` 裁剪至 1.56 GB（-395.5 MB）、`sedge-updater` 提额至 `192m`/`128` PIDs 并隔离 `/updater-state`、补齐 `sedge recover-account` 离线恢复解锁命令、补齐 `uploadtask` 与 `Updates.vue` 回归测试、修复容器全量备份与纯库恢复内置主题重物化、清理架构瘦身死脚本与过时 `.env.example`；全量单测（225 项）、原生 Go 测试、Playwright E2E 与双路径容器灾备实测通过。
+
+## 文档对齐（2026-11-30）
+
+- 以当前代码为准复核全部活跃文档，修正恢复/导入命令、失效测试引用、旧构建拓扑、边车限额与凭据路径；`docs/release-acceptance-ledger.md` 按 CNB 与两镜像重写，`docs/README.md` 区分当前文档与历史设计。
+- 详见 [CHANGELOG](../CHANGELOG.md) 的「文档全面对齐两镜像现状」。
 
 ## 历史
 

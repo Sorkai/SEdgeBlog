@@ -1,8 +1,8 @@
 # 发布准备
 
-本文用于站长把当前代码部署成博客。现在只有一条生产路线：两个镜像（`sedge-core`、`sedge-updater`）加一份 1Panel Compose 编排。Node 兼容核心、一次性执行器与 TUF 在线更新已删除，历史说明见[归档](../docs/archive/)。
+本文用于站长把当前代码部署成博客。现在只有一条生产路线：两个镜像（`sedge-core`、`sedge-updater`）加一份 1Panel Compose 编排。Node 兼容核心、一次性执行器与 TUF 在线更新已删除，历史说明见[归档](archive/)。
 
-当前代码状态与门禁结果见[开发交接](codex-handoff.md)和[本轮证据](evidence/core-runtime-consolidation-2026-11-30.md)。
+当前代码状态与门禁结果见[开发交接](codex-handoff.md)、[本轮证据](evidence/core-runtime-consolidation-2026-11-30.md)与[上线前审计](evidence/pre-launch-audit-2026-11-30.md)。
 
 ## 1. 固定候选版本
 
@@ -53,11 +53,11 @@ sudo bash tools/deploy/prepare-hosted.sh --tag v0.1.0 --origin https://admin.exa
 | 仓库与隐私 | `npm run check:repository && npm run check:private && npm run check:history` | 本地通过 |
 | 前端与共享包 | `npm run verify`（类型、lint、主题 XSS、单测、两个前端构建、分包预算、许可） | 本地通过 |
 | Go | `npm run verify:go` | 本地通过 |
-| 原生媒体 | `npm run test:go:native`（需要 libvips） | Linux/CI 上执行 |
-| 容器边界 | `tests/go-production-stack.py` | 需要本机 Docker |
-| 真实浏览器 | `npx playwright test`（三个引擎） | 需要已安装 Playwright 浏览器 |
+| 原生媒体 | `npm run test:go:native`（需要 libvips） | Docker Linux 已通过（2026-11-30）；目标机待复核 |
+| 容器边界 | `tests/go-production-stack.py` | Docker Desktop Linux 13/13 通过（2026-11-30） |
+| 真实浏览器 | `npx playwright test`（三个引擎） | Chromium 已通过；Firefox/WebKit 待补 |
 | 目标主机 | 2/4/8/16 GiB 实机、24 小时持续负载、反向代理与备份恢复 | 尚未在本轮完成，需在目标机执行 |
-| 在线更新 | 从 `v0.1.0` 升到 `v0.1.1`、坏镜像回滚、边车 RSS < 20 MiB | 需要私有仓库中的两个稳定标签；本轮只做单元与编排验证 |
+| 在线更新 | 从 `v0.1.0` 升到 `v0.1.1`、坏镜像回滚、边车空闲 RSS < 64 MiB 且冷拉取峰值低于 192 MiB 限额 | 单元、编排与 192m 限额压测通过；实机升级/回滚待私有标签 |
 
 ## 5. 域名切换与旧站
 

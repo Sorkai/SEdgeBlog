@@ -1,6 +1,6 @@
 # 容器镜像：从 CNB 制品库拉取部署
 
-服务器只 `docker pull`，不在服务器上构建。镜像由 CNB 在每次推送到 `main` 时构建并推送到本仓库的 Docker 制品库，配置在 [`.cnb.yml`](../.cnb.yml) 的 `image-*` 流水线，实际命令在 [`tools/ci/build-image.sh`](../tools/ci/build-image.sh)。
+服务器只 `docker pull`，不在服务器上构建。镜像由 CNB 在每次推送到 `main` 或推送 tag 时构建并推送到本仓库的 Docker 制品库，配置在 [`.cnb.yml`](../.cnb.yml) 的 `image-*` 流水线，实际命令在 [`tools/ci/build-image.sh`](../tools/ci/build-image.sh)。
 
 在服务器上现构建的问题不是慢，而是**产物不可复现**：构建机器的 Node/Go/libvips 版本不同，出来的镜像摘要就不同，而主题运行时按摘要冻结。所以镜像统一在这里产出。
 
@@ -17,9 +17,9 @@
 
 | 标签         | 何时出现         | 用途                                             |
 | ------------ | ---------------- | ------------------------------------------------ |
-| `sha-<8 位>` | 每次 `main` 推送 | 精确对应提交，适合手工部署                       |
-| `latest`     | 每次 `main` 推送 | 最新一次构建的指针                               |
-| `vX.Y.Z`     | 推送 `v*` 标签时 | 人工发版的稳定版本；**在线更新只认这个格式**     |
+| `sha-<8 位>` | 每次构建         | 精确对应提交，适合手工部署                       |
+| `latest`     | 每次构建         | 最新一次构建的指针                               |
+| `vX.Y.Z`     | 推送 tag 时      | 按 tag 名打标签；在线更新只认 `vX.Y.Z` 格式      |
 
 `latest` 只代表“最新构建”，不代表“最新通过检查”：镜像流水线与 `validate` 并行。在线更新严格匹配正则 `^v[0-9]+\.[0-9]+\.[0-9]+$` 并按 SemVer 排序，绝不追踪 `latest` 或 `sha-*`。
 
@@ -50,6 +50,5 @@ sudo bash tools/deploy/prepare-hosted.sh --tag v0.1.0 --origin https://admin.exa
 
 `updater`：
 
-- `/usr/local/bin/sedge-updater`（纯 Go、无 CGO）；
-- `ca-certificates`、`docker-cli`、`docker-compose-plugin`；
-- 常驻内存目标 < 20 MiB，`mem_limit: 64m`。
+- `/usr/local/bin/sedge-updater`（纯 Go、无 CGO）；`debian:bookworm-slim` 上加 `ca-certificates`、`docker-ce-cli` 与 `docker-compose-plugin`；
+- `mem_limit: 192m`、`pids_limit: 128`、`GOMEMLIMIT=64MiB`；实测冷拉取峰值 45.59 MiB、缓存命中 16.17 MiB，空闲远低于限额。

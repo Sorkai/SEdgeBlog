@@ -22,12 +22,12 @@
 | 公式                | [remark-math＋rehype-katex](https://github.com/remarkjs/remark-math) 与 [KaTeX](https://katex.org/docs/node)                          | 构建期产生 HTML／MathML，CSS 与字体随静态资源交付；预览用同版规则，禁用信任任意命令      |
 | 代码高亮            | [Shiki](https://shiki.style/guide/)                                                                                                   | 构建期高亮 Markdown 和旧 HTML 的代码，原始代码文本独立保留供复制；按需加载语言           |
 | 静态搜索            | [Pagefind](https://pagefind.app/docs/)                                                                                                | 对最终发布正文建立索引，界面按新设计实现，验收中文与英文技术词混搜                       |
-| OSS 上传            | [ali-oss](https://github.com/ali-sdk/ali-oss)                                                                                         | 后端持有凭据，UUID 对象键、明确新上传前缀、公开域名与后缀映射；浏览器不持有长期 AK       |
-| COS 素材存储        | [cos-nodejs-sdk-v5](https://github.com/tencentyun/cos-nodejs-sdk-v5) 3.0.0，ISC                                                       | 使用独立媒体策略凭据、分片回执、防覆盖与归属核对；不复用 EO 临时部署令牌                 |
-| S3 素材存储         | [@aws-sdk/client-s3](https://github.com/aws/aws-sdk-js-v3/tree/main/clients/client-s3) 3.1127.0，Apache-2.0                           | AWS SDK v3 分片、条件完成写入与完整摘要核对；兼容服务须通过能力探针                      |
-| S3 HTTPS 传输       | [@smithy/node-http-handler](https://github.com/smithy-lang/smithy-typescript/tree/main/packages/node-http-handler) 4.12.1，Apache-2.0 | 注入校验 DNS 的 HTTPS agent，控制连接/请求超时并保留 TLS 校验                            |
+| OSS 上传            | [alibabacloud-oss-go-sdk-v2](https://github.com/aliyun/alibabacloud-oss-go-sdk-v2) 1.6.1，Apache-2.0                                  | Go 核心持有凭据，UUID 对象键、明确新上传前缀、公开域名与后缀映射；浏览器不持有长期 AK     |
+| COS 素材存储        | [cos-go-sdk-v5](https://github.com/tencentyun/cos-go-sdk-v5) 0.7.77，MIT                                                               | 使用独立媒体策略凭据、分片回执、防覆盖与归属核对；不复用 EO 临时部署令牌                 |
+| S3 素材存储         | [aws-sdk-go-v2](https://github.com/aws/aws-sdk-go-v2) 1.48.2 / `service/s3` 1.116.2，Apache-2.0                                        | AWS SDK v2 分片、条件完成写入与完整摘要核对；兼容服务须通过能力探针                      |
+| S3 HTTPS 传输       | Go `net/http` + 自有 DNS 校验与 `Dialer.Control`                                                                                       | 校验解析结果后直连，拒绝私网/元数据地址，保留 TLS 校验并支持显式私网 CIDR 放行            |
 
-上表组件已集成，准确依赖树由根 `package-lock.json` 固定。KaTeX 选用 `0.16.47`，与 `rehype-katex 7` 的渲染依赖一致；管理端和静态站共用同版 CSS/字体，避免使用准备阶段看到的 `0.18.5` 造成不匹配。其余主要组件包括 `@codemirror/view 6.43.11`、`@codemirror/lang-markdown 6.5.2`、`unified 11.0.5`、`rehype-sanitize 6.0.0`、`shiki 4.4.3`。许可记录见根 `THIRD_PARTY_NOTICES.md`，不能凭顶层包许可推定作者文章和图片的许可。
+上表组件已集成，准确依赖树由根 `package-lock.json` 与 `apps/core-go/go.mod` 固定。KaTeX 选用 `0.19.1`，与 `rehype-katex 7` 的渲染依赖一致；管理端和静态站共用同版 CSS/字体。其余主要组件包括 `@codemirror/view 6.43.11`、`@codemirror/lang-markdown 6.5.3`、`unified 11.0.5`、`rehype-sanitize 6.0.0`、`shiki 4.6.0`。许可记录见根 `THIRD_PARTY_NOTICES.md` 与 `docs/go-third-party-notices.txt`，不能凭顶层包许可推定作者文章和图片的许可。
 
 CodeMirror 的 GitHub 开发仓库已标注迁移到作者的新托管地址；GitHub 的 archive 状态本身不代表 npm 组件停更。使用时依据作者入口与实际 npm 模块。ByteMD 也进行了查阅；目前不将其整套预览器定为前置依赖，编辑和发布需要共用项目自己的正文契约。
 

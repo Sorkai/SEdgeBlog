@@ -2,9 +2,11 @@
 
 2026-09-07，用户已授权开始开发。基线 `db45e83`，工作区干净。本契约将[设计](ai-operations-design.md)转入 A–D 实施；后台内置对话与新会员体系仍为独立扩展。生产部署与切换不在本轮范围。
 
+> 2026-11-30 校正：Node 兼容核心与旧在线更新协议已删除。本文保留当时冻结的接口契约；文件归属中的 `apps/server`、Node 兼容与更新范围描述只作历史记录，当前实现全部在 `apps/core-go`，在线更新由 `sedge-updater` 边车负责，不属于 AI 操作目录。
+
 ## 文件归属
 
-- 集成者：`packages/contracts`、Go 数据库迁移、所有依赖/锁文件、`internal/agentapi`、`internal/httpapi/agent*.go`、App/main 注册、发布候选/领域任务授权关联、诊断/修复、恢复/Node 兼容、最终验证与交接。
+- 集成者：`packages/contracts`、Go 数据库迁移、所有依赖/锁文件、`internal/agentapi`、`internal/httpapi/agent*.go`、App/main 注册、发布候选/领域任务授权关联、诊断/修复、恢复、最终验证与交接。
 - 认证任务：`internal/security` 的机器身份、PAT、OAuth、相关测试；不直接编辑 database migration。向集成者提交 SQL，统一纳入 Go 迁移。
 - 连接任务：`internal/mcpadapter`、`internal/aiclient`、`integrations/ai`、相关 tests；不修改 main.go、依赖/锁文件或 contracts。
 - 后台任务：`apps/admin/src/views/AgentAccess.vue`、专用组件及测试；允许修改 main.ts/App.vue 增加 `/ai` 导航。不修改旧业务页面、全局样式或共享 contracts。
@@ -21,7 +23,7 @@ MCP adapter 自身不鉴权，宿主包裹认证并在 context 放 Principal，�
 
 CLI 包提供 `Run(context.Context, []string, io.Reader, io.Writer, io.Writer) error`；args 首项为 `ai` 或 `mcp`，集成者在 main.go 委托。profile 通过明确配置文件指定 URL、instanceId 和 credentialFile。不得把本机文件路径发送给远端当服务器路径；禁止重定向带凭据和输出 token。STDIO 桥接只调用 HTTP，不打开 DB。
 
-在线更新的宿主协议、停机进度和主题运行时约束另见[在线更新实施契约](archive/online-update-implementation-contract.md)，仍复用本操作目录及同一批准流程。
+在线更新由 `core` 与 `sedge-updater` 边车完成，不属于 AI 操作目录；协议与回滚流程见[核心运行时合并设计](core-runtime-consolidation-design.md#23-极简-cnb-在线更新器sedge-updater)。
 
 ## 身份契约
 

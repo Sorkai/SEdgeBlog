@@ -12,7 +12,7 @@
 
 自动备份默认关闭。后台可以设置 1–168 小时间隔和 1–90 份本地保留量；「立即备份」不受自动计划开关影响。启用后的首次执行时间为当前时间加设定间隔。停机错过多次计划时，恢复运行只补一次，再从当前时间安排下一次，避免积压大量重复归档。
 
-完整归档沿用现有备份实现，包含数据库、本系统登记的媒体原件、近期构建产物及恢复所需代码/主题材料。旧正文的外部媒体保持原 URL。原件读取或摘要不符会导致备份失败，不生成成功回执。归档不包含 `/credentials`（搜索推送令牌、Google 服务账号）与存储密钥，换主机恢复后需要重新放置，见[备份与恢复](operations.md#备份与恢复)。
+完整归档沿用现有备份实现，包含数据库、本系统登记的媒体原件、近期构建产物及恢复所需代码/主题材料。旧正文的外部媒体保持原 URL。原件读取或摘要不符会导致备份失败，不生成成功回执。归档不包含 `$SEDGE_ROOT/credentials`（搜索推送令牌、Google 服务账号、存储凭据）与安全密钥环，换主机恢复后需要重新放置，见[数据库与备份](operations.md#数据库与备份)。
 
 本地文件保存到 `SEDGE_DATA_DIR/backups/<backup-id>.tar.gz`，旁边的 `.tar.gz.json` 保存大小和 SHA-256。保留策略只清理本功能创建、已经成功、超出保留份数且文件摘要仍符合记录的归档；其他手动备份和非本功能文件不会被清理。删除前同时核对数据库路径与旁车文件摘要。异地副本不随本地保留策略删除。
 
@@ -47,7 +47,14 @@
 停止现有应用写入，保留当前数据目录，在隔离新路径验证恢复：
 
 ```sh
-npm run restore -- --source /secure/path/backup.tar.gz --destination /new/data
+sedge restore --source /secure/path/backup.tar.gz --destination /new/data
+```
+
+容器部署在编排目录执行同一命令（核心必须停止）：
+
+```sh
+docker compose -p sedgeblog-go run --rm -T --no-deps core restore \
+  --source=/data/backups/<备份文件> --destination=/data/restore-check
 ```
 
 从异地恢复时，先用具备私有桶访问权限的工具下载归档与同名 `.json`，核对大小和 SHA-256，再执行恢复；不要临时公开桶或创建公开分享地址。

@@ -26,7 +26,7 @@
 先生成与当前原稿相匹配的清单，再对目标数据库执行预演。不要通过手工更改清单摘要来跳过原稿变更检查。
 
 ```sh
-SEDGE_DB=.local/data/blog.sqlite npm run import:halo -- \
+SEDGE_DB=.local/data/blog.sqlite .local/bin/sedge import-halo \
   --inventory .local/preflight/import-inventory.json \
   --report .local/migration/import-review.json
 ```
@@ -34,7 +34,7 @@ SEDGE_DB=.local/data/blog.sqlite npm run import:halo -- \
 预演只读现有数据库；目标数据库不存在时不会创建。核对报告后，使用同一目标和清单导入草稿：
 
 ```sh
-SEDGE_DB=.local/data/blog.sqlite npm run import:halo -- \
+SEDGE_DB=.local/data/blog.sqlite .local/bin/sedge import-halo \
   --inventory .local/preflight/import-inventory.json \
   --apply \
   --report .local/migration/import-applied.json

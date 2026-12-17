@@ -1,6 +1,6 @@
 # SEdgeBlog 主题系统设计
 
-本文保留主题系统的原始设计依据。首版现已实现；实际命令和接口以 [主题开发](theme-development.md)、[构建器部署](archive/theme-builder.md) 和 [实施契约](theme-implementation-contract.md) 为准。验证结果见 [主题验收记录](evidence/theme-system-2026-09-05.md)。
+本文保留主题系统的原始设计依据。首版现已实现；实际命令和接口以 [主题开发](theme-development.md) 和 [实施契约](theme-implementation-contract.md) 为准，当前运行方式见[核心运行时合并设计](core-runtime-consolidation-design.md)（主题在 `core` 内按需 Node 子进程构建，独立构建服务已删除）。验证结果见 [主题验收记录](evidence/theme-system-2026-09-05.md)。
 
 ## 1. 设计结论
 
