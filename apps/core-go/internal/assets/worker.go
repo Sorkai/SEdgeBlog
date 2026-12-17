@@ -327,7 +327,14 @@ func (s *Service) RunJob(ctx context.Context, id string) (worked bool, err error
 	cancel()
 	<-done
 	background := context.WithoutCancel(ctx)
-	if workErr != nil && owned(background) {
+	if workErr != nil && !owned(background) {
+		// The lease is gone, so another worker may already own this job and
+		// writing its state would clobber that owner. The error must still
+		// reach the caller: swallowing it made RunJob report success while the
+		// job sat in 'uploading' with a dead lease_owner until the next stale
+		// sweep converged it to 'unknown'.
+		err = workErr
+	} else if workErr != nil {
 		state := "failed"
 		var mismatch *storage.ObjectMismatch
 		var conflict *storage.WriteConflict

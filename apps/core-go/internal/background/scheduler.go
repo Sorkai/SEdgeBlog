@@ -10,6 +10,17 @@ import (
 )
 
 type Class func(context.Context, string, func() bool) (bool, error)
+
+// workerLeaseMillis is how long the single-writer lease stays valid without a
+// successful heartbeat. The heartbeat runs every 10s but goes through
+// database.Store's write gate, so any transaction holding that gate for longer
+// than the lease starves the heartbeat and the class in flight — a long
+// scheduled publish or full backup — gets cancelled and its artifacts
+// discarded. The previous 45s lease left only 35s of headroom. 300s keeps the
+// crash-recovery delay acceptable for a single core process while giving the
+// heartbeat room to survive the longest expected write transaction.
+const workerLeaseMillis = 300 * 1000
+
 type Scheduler struct {
 	DB      *database.Store
 	Ready   func(context.Context) (bool, error)
@@ -36,7 +47,7 @@ func (s *Scheduler) Once(ctx context.Context) (bool, error) {
 		return false, e
 	}
 	now := time.Now().UnixMilli()
-	change, e := s.DB.Exec(ctx, "INSERT INTO worker_lock VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET owner=excluded.owner,expires_at=excluded.expires_at WHERE worker_lock.expires_at<=?", owner, now+45000, now)
+	change, e := s.DB.Exec(ctx, "INSERT INTO worker_lock VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET owner=excluded.owner,expires_at=excluded.expires_at WHERE worker_lock.expires_at<=?", owner, now+workerLeaseMillis, now)
 	if e != nil {
 		return false, e
 	}
@@ -64,7 +75,7 @@ func (s *Scheduler) Once(ctx context.Context) (bool, error) {
 			case <-runCtx.Done():
 				return
 			case <-tick.C:
-				update, e := s.DB.Exec(runCtx, "UPDATE worker_lock SET expires_at=? WHERE id=1 AND owner=? AND expires_at>?", time.Now().UnixMilli()+45000, owner, time.Now().UnixMilli())
+				update, e := s.DB.Exec(runCtx, "UPDATE worker_lock SET expires_at=? WHERE id=1 AND owner=? AND expires_at>?", time.Now().UnixMilli()+workerLeaseMillis, owner, time.Now().UnixMilli())
 				if e != nil {
 					lost.Store(true)
 					cancel()
