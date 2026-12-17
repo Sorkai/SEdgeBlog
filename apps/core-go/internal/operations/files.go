@@ -222,7 +222,14 @@ func snapshotDatabase(ctx context.Context, source *database.Store, destination s
 				return e
 			}
 			defer backup.Close()
-			busyRetries := 0
+			// go-sqlite3 maps SQLITE_BUSY / SQLITE_LOCKED onto (false, nil) rather
+			// than an error, so a locked source is indistinguishable from "made
+			// progress, not done yet" and the old errors.As branch could never
+			// run: the loop degraded into unbounded 2ms polling. Progress is only
+			// observable through Remaining(), so stall detection uses that.
+			const stallLimit = 30 * time.Second
+			lastRemaining := backup.Remaining()
+			stalledSince := time.Now()
 			for {
 				if owns != nil && !owns() {
 					return errOwnershipLost
@@ -232,23 +239,16 @@ func snapshotDatabase(ctx context.Context, source *database.Store, destination s
 				}
 				done, e := backup.Step(128)
 				if e != nil {
-					var sqlErr sqlite3.Error
-					if errors.As(e, &sqlErr) && (sqlErr.Code == sqlite3.ErrBusy || sqlErr.Code == sqlite3.ErrLocked) && busyRetries < 200 {
-						busyRetries++
-						timer := time.NewTimer(25 * time.Millisecond)
-						select {
-						case <-ctx.Done():
-							timer.Stop()
-							return ctx.Err()
-						case <-timer.C:
-						}
-						continue
-					}
 					return e
 				}
-				busyRetries = 0
 				if done {
 					return nil
+				}
+				if remaining := backup.Remaining(); remaining < lastRemaining {
+					lastRemaining = remaining
+					stalledSince = time.Now()
+				} else if time.Since(stalledSince) > stallLimit {
+					return errors.New("backup stalled on a locked source database")
 				}
 				timer := time.NewTimer(2 * time.Millisecond)
 				select {
