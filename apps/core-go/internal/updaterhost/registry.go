@@ -97,7 +97,7 @@ func (r *Registry) Tags(ctx context.Context) ([]string, error) {
 			break
 		}
 		visited[endpoint] = true
-		body, nextLink, err := r.get(ctx, endpoint, path)
+		body, nextLink, err := r.get(ctx, endpoint, path, host)
 		if err != nil {
 			return nil, err
 		}
@@ -120,7 +120,7 @@ func (r *Registry) Tags(ctx context.Context) ([]string, error) {
 	return stable, nil
 }
 
-func (r *Registry) get(ctx context.Context, endpoint, path string) ([]byte, []string, error) {
+func (r *Registry) get(ctx context.Context, endpoint, path, allowedHost string) ([]byte, []string, error) {
 	for attempt := 0; attempt < 2; attempt++ {
 		request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 		if err != nil {
@@ -137,7 +137,7 @@ func (r *Registry) get(ctx context.Context, endpoint, path string) ([]byte, []st
 			challenges := response.Header.Values("Www-Authenticate")
 			_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 1<<16))
 			_ = response.Body.Close()
-			if err = r.authenticateAny(ctx, challenges, path); err != nil {
+			if err = r.authenticateAny(ctx, challenges, path, allowedHost); err != nil {
 				return nil, nil, err
 			}
 			continue
@@ -204,7 +204,7 @@ func (r *Registry) cachedToken(path string) string {
 	return r.token
 }
 
-func (r *Registry) authenticateAny(ctx context.Context, challenges []string, path string) error {
+func (r *Registry) authenticateAny(ctx context.Context, challenges []string, path, allowedHost string) error {
 	var lastErr error
 	for _, header := range challenges {
 		scheme, params, err := parseChallenge(header)
@@ -213,7 +213,7 @@ func (r *Registry) authenticateAny(ctx context.Context, challenges []string, pat
 			continue
 		}
 		if strings.EqualFold(scheme, "Bearer") {
-			return r.authenticateParams(ctx, params, path)
+			return r.authenticateParams(ctx, params, path, allowedHost)
 		}
 		lastErr = errors.New("registry requires unsupported authentication")
 	}
@@ -223,7 +223,7 @@ func (r *Registry) authenticateAny(ctx context.Context, challenges []string, pat
 	return errors.New("registry challenge invalid")
 }
 
-func (r *Registry) authenticateParams(ctx context.Context, params map[string]string, path string) error {
+func (r *Registry) authenticateParams(ctx context.Context, params map[string]string, path, allowedHost string) error {
 	realm := params["realm"]
 	if !strings.HasPrefix(realm, "https://") {
 		return errors.New("registry token realm must be HTTPS")
@@ -231,6 +231,14 @@ func (r *Registry) authenticateParams(ctx context.Context, params map[string]str
 	target, err := url.Parse(realm)
 	if err != nil || target.Scheme != "https" || target.User != nil || target.Hostname() == "" {
 		return errors.New("registry token realm invalid")
+	}
+	// The realm decides where registry credentials are sent, so it must stay on
+	// the registry host that issued the challenge. A compromised registry, a
+	// hijacked DNS answer or a poisoned proxy could otherwise point the realm at
+	// an attacker host and collect the BasicAuth pair. Pagination already pins
+	// the host this way; the token realm needs the same constraint.
+	if !strings.EqualFold(target.Host, allowedHost) {
+		return errors.New("registry token realm host mismatch")
 	}
 	query := target.Query()
 	if service := params["service"]; service != "" {

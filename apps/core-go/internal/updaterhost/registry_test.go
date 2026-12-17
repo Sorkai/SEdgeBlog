@@ -314,8 +314,19 @@ func TestRegistryCachesShortTTLTokenAndRejectsUserinfoAndPrivateDial(t *testing.
 	}
 
 	// Userinfo in realm must be rejected.
-	if err := reg.authenticateParams(context.Background(), map[string]string{"realm": "https://user:pass@registry.example/token"}, "repo"); err == nil {
+	if err := reg.authenticateParams(context.Background(), map[string]string{"realm": "https://user:pass@registry.example/token"}, "repo", "registry.example"); err == nil {
 		t.Fatal("realm with userinfo must be rejected")
+	}
+
+	// A realm on another host must never receive registry credentials.
+	if err := reg.authenticateParams(context.Background(), map[string]string{"realm": "https://attacker.example/token"}, "repo", "registry.example"); err == nil {
+		t.Fatal("realm on a foreign host must be rejected")
+	}
+
+	// The same host stays acceptable: a realm on the registry's own host must
+	// still reach the token endpoint.
+	if err := reg.authenticateParams(context.Background(), map[string]string{"realm": srv.URL + "/token"}, "repo", srv.Listener.Addr().String()); err != nil {
+		t.Fatalf("realm on the registry host must stay accepted, got %v", err)
 	}
 
 	// Default production Registry client must block dialing loopback/private IPs.
