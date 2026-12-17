@@ -33,6 +33,13 @@ services:
       SEDGE_AUTH_ORIGINS: ${SEDGE_AUTH_ORIGINS:?set the HTTPS admin origin}
       ALLOWED_ORIGINS: ${SEDGE_AUTH_ORIGINS:?set the HTTPS admin origin}
       SEDGE_AUTH_RP_ID: ${SEDGE_AUTH_RP_ID:?set the admin hostname}
+      # The published port is bound to loopback, so every visitor arrives from the
+      # Docker bridge address. Without TRUST_PROXY the client IP resolves to that
+      # bridge for everybody and all rate-limit buckets collapse into one shared
+      # bucket: 60 anonymous requests would lock out login and comments for
+      # everyone. Trust X-Forwarded-For from the bridge and loopback only.
+      TRUST_PROXY: '1'
+      TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-127.0.0.1/32,::1/128,172.16.0.0/12}
       SEDGE_IMAGE_REPO: ${SEDGE_IMAGE_REPO:-docker.cnb.cool/sorkai/sedgeblog/sedge-core}
       SEDGE_THEME_PREVIEW_ORIGIN: ${SEDGE_THEME_PREVIEW_ORIGIN:-}
       SEDGE_ASSET_AVIF: ${SEDGE_ASSET_AVIF:-0}

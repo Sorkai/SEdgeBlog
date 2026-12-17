@@ -804,6 +804,11 @@ func (s *Store) Environment(st State) map[string]string {
 	}
 	environment["SEDGE_AUTH_ORIGINS"] = st.Settings.AdminOrigin
 	environment["SEDGE_AUTH_RP_ID"] = admin.Hostname()
+	// The console serves the same core behind a loopback-published port, so the
+	// client IP would resolve to the bridge for every visitor and collapse all
+	// rate-limit buckets into one shared bucket. Trust the bridge and loopback.
+	environment["TRUST_PROXY"] = "1"
+	environment["TRUSTED_PROXY_CIDRS"] = "127.0.0.1/32,::1/128,172.16.0.0/12"
 	environment["ALLOWED_ORIGINS"] = st.Settings.AdminOrigin
 	if st.Settings.SiteURL != "" {
 		site, _ := url.Parse(st.Settings.SiteURL)

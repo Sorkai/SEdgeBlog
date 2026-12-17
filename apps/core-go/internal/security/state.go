@@ -55,11 +55,16 @@ func (s *Service) RateLimit(ctx context.Context, key string, limit int64, second
 	})
 }
 func (c *call) limit(account string) error {
-	if account == "" {
-		account = "anonymous"
-	}
 	if err := c.s.RateLimit(c.ctx, "security:network:"+c.s.network(c.r), 60, 300); err != nil {
 		return err
+	}
+	// The account bucket exists to stop brute-forcing one identity. An
+	// unauthenticated call has no identity to protect, and folding it into a
+	// single "anonymous" key made the bucket global: 20 requests from any
+	// visitor locked /api/auth/passkeys/options for everybody. The per-network
+	// bucket above already bounds anonymous callers.
+	if account == "" {
+		return nil
 	}
 	return c.s.RateLimit(c.ctx, "security:account:"+account, 20, 300)
 }
