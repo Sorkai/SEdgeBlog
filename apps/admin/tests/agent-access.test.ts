@@ -13,7 +13,7 @@ async function harness(query: Record<string, string> = {}) {
   const source = raw.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)![1];
   const code = ts.transpileModule(
     source +
-      '\nObject.assign(exports, {load,create,decide,reset,openForm,form,catalog,grants,plans,token,notice,error,busy,consent,consentGrant,compatibleGrants,authorizeClient,resumeOAuth,selectPreset,operationGroups,review,reviewAccess,preparePreviewAccess});',
+      '\nObject.assign(exports, {load,create,decide,reset,openForm,form,catalog,grants,plans,token,notice,error,busy,consent,consentGrant,compatibleGrants,authorizeClient,selectPreset,operationGroups,review,reviewAccess,preparePreviewAccess});',
     {
       compilerOptions: {
         target: ts.ScriptTarget.ES2023,
@@ -234,34 +234,6 @@ test('OAuth consent excludes revoked and insufficient grants and requires an exp
     assert.equal(h.error.value.code, 'STEP_UP_REQUIRED');
   } finally {
     h.close();
-  }
-});
-
-test('OAuth login continuation only redirects to same-origin authorize endpoint', async () => {
-  const accepted = await harness({
-    oauthAuthorize: '/oauth/authorize?client_id=test',
-  });
-  try {
-    assert.equal(
-      accepted.redirects[0],
-      'https://blog.example/oauth/authorize?client_id=test',
-    );
-  } finally {
-    accepted.close();
-  }
-  for (const requested of [
-    'https://other.example/oauth/authorize',
-    '/api/admin/settings',
-    'javascript:alert(1)',
-    'https://user@blog.example/oauth/authorize',
-  ]) {
-    const rejected = await harness({ oauthAuthorize: requested });
-    try {
-      assert.equal(rejected.redirects.length, 0);
-      assert.match(rejected.error.value.message, /授权返回地址无效/);
-    } finally {
-      rejected.close();
-    }
   }
 });
 

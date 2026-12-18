@@ -358,27 +358,7 @@ onMounted(() => {
   window.addEventListener('pagehide', clearSecret);
   void load();
 });
-function resumeOAuth() {
-  const requested = route.query.oauthAuthorize;
-  if (typeof requested !== 'string') return false;
-  try {
-    const target = new URL(requested, window.location.origin);
-    if (
-      target.origin !== window.location.origin ||
-      target.pathname !== '/oauth/authorize' ||
-      target.username ||
-      target.password
-    )
-      throw new Error('invalid authorization return');
-    clearSecret();
-    window.location.replace(target.href);
-  } catch {
-    error.value = new Error('授权返回地址无效，请从 AI 应用重新发起连接。');
-  }
-  return true;
-}
 async function load() {
-  if (session.value && resumeOAuth()) return;
   const current = ++generation;
   loading.value = true;
   error.value = null;
