@@ -12,9 +12,15 @@
 
 **已修复的 P1**：Registry token realm 未绑定 host 导致注册表凭据可外泄；可视化编辑器应用正文失败后回写旧正文（真实数据丢失路径）；备份 busy 重试是死代码导致 `sedge backup` 可无限挂起（go-sqlite3 把 BUSY 吞成 `(false, nil)`）；执行器 `accepted` 任务目录无界增长；素材上传期限 24 小时（应为 15 分钟）；worker 租约 45 秒过紧与 asset 租约丢失吞错；边车可被降级到旧标签；默认部署下限流桶退化为全实例共享。
 
+**用户决策后的追加修复**（`9c4d8fb`、`bdfc00e`、`c3ccf18`、`fb966f8`、`10a306b`、`8f55cdd`、`c9ba947`）：x/net 升到 v0.64.0；移除 ffmpeg 依赖链带入的 Mesa（镜像 1.56 GB → 1.38 GB）；前端 4 项 P1 全部修复；移除 `ory/fosite`（govulncheck 4 → 0，二进制 54 MB → 32 MB）；重算 Go 许可清单（模块 93 → 47）；清理 `resumeOAuth()` 死代码；修复 `npm run audit:dependencies`。详见[报告 §3.1](docs/evidence/pre-deploy-quality-pass-2026-12-18.md)。
+
+**依赖漏洞现状**：`govulncheck` 0 漏洞；`npm audit` high 及以上为 0，仅剩 4 个 moderate（`astro → svgo → css-select/css-what`，修复需把 astro 降级到 5.15.9，不触发 `--audit-level=high`）。
+
+**CNB 实测**：`fb966f8` 上 `validate` 与 `go-core` 两条失败均已修复；`browser-e2e`（chromium/webkit/firefox 三引擎）、`confidentiality-output`、`image-core`、`image-updater` 通过。
+
 **一处判断更正**：`packages/publisher` 不是死包，它被 4 个测试文件与一个迁移工具以相对路径引用且在 `npm run verify` 门禁内，`Dockerfile.core:55` 已在运行时阶段移除它。真正死掉的只有 `tests/helpers/frozen-artifact.ts`（已删）。
 
-**镜像瘦身空间**：完整 `ffmpeg` 在 Debian bookworm 占 374 MiB（196 个包），而项目只用 `ffprobe` 做只读探测（本体 199 KB 却链接 213 个动态库）。删二进制只省 4 MiB，重量在库，需评估精简方案。
+**镜像瘦身已落地**：完整 `ffmpeg` 在 Debian bookworm 占 374 MiB（196 个包），而项目只用 `ffprobe`（本体 199 KB 却链接 212 个动态库，合计仅 37 MiB）。已移除依赖链带入的 Mesa（`libgl1-mesa-dri` + `libllvm15`，arm64 约 129 MiB），镜像降到 1.38 GB。**不能用 apt purge**——ffmpeg 依赖 `libavdevice59 → libgl1`，purge 会连带删掉 ffprobe；`libicu72` 必须保留。
 
 **E2E 基线**：初次失败是 `.local/e2e-runtime/blog.sqlite` 旧库残留（旧 schema 的 `asset_sources` 仍有 `scan_state` 列），非代码缺陷；移走后 Chromium 8/8 一次通过。`draft-recovery` 的 flaky 根因是 `reload()` 触发 beforeunload 对话框而 spec 未注册 `page.on('dialog')`，未用加 sleep 或提高 retries 掩盖。
 

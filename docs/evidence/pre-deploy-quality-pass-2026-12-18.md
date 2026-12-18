@@ -25,14 +25,14 @@
 | 其中真实缺陷 | 未识别 | **已修 1 条吞错** | `operations/alerts.go` 新告警 INSERT 失败被静默吞掉 |
 | `npm run verify` | 通过 | 通过 | — |
 | `npm run verify:go`（含 `-race`） | 通过 | 通过 | — |
-| Playwright Chromium E2E | 基线失败（环境残留） | **8/8 一次通过** | 见 §5 |
-| `govulncheck` 可达漏洞 | 4 | 4 | 未修，见 §6 |
-| `npm audit` | 19 | 19 | 未修，见 §6 |
+| Playwright E2E | 基线失败（环境残留） | **Chromium 8/8 一次通过**；CI 上 chromium/webkit/firefox 三引擎全绿 | 见 §5 |
+| `govulncheck` 可达漏洞 | 4 | **0** | x/net 升级 + 移除 fosite，见 §3.1 |
+| `npm audit`（high 及以上） | 1 critical + 5 high | **0** | 见 §3.1；仅剩 4 个 moderate |
 | `hadolint` | 4 warning / 0 error | 4 warning / 0 error | 均为既有的 apt 版本未钉住（DL3008） |
 | `shellcheck` | 2 warning | 2 warning | `verify-hosted.sh` 两处 `grep -q` 管道竞态（SC2337） |
 | `eslint` | 1 warning | 1 warning | `VisualEditor.vue` 的 `v-html`，经核查为误报（katex `trust: false`） |
 
-## 3. 已修复项（12 个提交）
+## 3. 已修复项（首批 12 个提交）
 
 ### P1 安全与数据完整性
 
@@ -71,6 +71,32 @@
 
 12. **`3f984d5`** 为惯用清理（defer Close / os.Remove / os.RemoveAll）与响应写入（`fmt.Fprint*` / `w.Write` / `json.Encoder.Encode`）配置 errcheck 排除。已逐条核查剩余 216 条，确认未掩盖真实缺陷：3 处 `unix.Flock` 是 defer 中的释放（获取在 `instanceLock` 内严格检查）、2 处 `st.tx.ExecContext` 在 panic 恢复路径、`legacy.go:117` 在错误路径且调用方仍收到错误，其余全在 `*_test.go` 的 setup。
 
+### 3.1 用户决策后的追加修复（5 个提交）
+
+用户就四项待决事项做出决策后追加执行，本节记录其结果。
+
+**① `9c4d8fb` 升级 `golang.org/x/net` 到 v0.64.0** —— 修 GO-2026-7051，`go.mod` 仅两行（连带 `x/crypto` v0.60.0）。
+
+**② `bdfc00e` 移除 ffmpeg 依赖链带入的 Mesa** —— core 镜像 **1.56 GB → 1.38 GB**。
+`ffmpeg` 的 apt 依赖链会拉入 `libgl1-mesa-dri` 与 `libllvm15`（arm64 约 129 MiB）用于 OpenGL 软件渲染，而本镜像不渲染任何东西：ffprobe 只读容器元数据，libvips 做自己的图像处理。ldd 实测 ffprobe、node、libvips 的闭包均不含 `dri/` 与 `libLLVM`，移除后 ffprobe 对 mp4/webm/mp3 输出逐字节一致、缺失库为 0。
+**不能用 `apt purge`**：ffmpeg 依赖 `libavdevice59 → libgl1`，purge 会连带删掉 ffmpeg（ffprobe 随之消失），只能文件级删除后 `ldconfig`。`libicu72` 必须保留（ffprobe 与 libvips 都链接）。
+实际收益 129 MiB 而非早期估计的 221 MiB —— 后者是在未安装 node/libvips 的裸 debian 上测得的。`tests/go-production-stack.py` 13/13 通过。
+
+**③ `c3ccf18` 前端 4 项 P1 全部修复**
+- plugins 请求并入 `load()` 的 `Promise.all`：此前 fire-and-forget，请求失败时 `plugins` 保持空数组、`pluginDisabled` 永久为 true，启用插件的内容保存被永久锁死且只显示无关报错。
+- 5xx 保存失败新增提示：5xx 会保留 `pendingSave` 以便重试同一操作，而 `autosaveBlocked` 因 `pendingSave` 短路返回 `[]`，用户只看到「自动保存已暂停」。新增条件提示说明未保存修改只存在于本机恢复副本。
+- `AssetLibrary` 的 `change()`/`share()` 补 `detailGeneration` 与 id 守卫：`close()` 与切换素材都会递增序号，此前 await 返回后直接赋值会把已关闭的详情面板带着旧数据重新弹出。
+- 恢复副本可丢弃：`documentInstance()` 每次加载生成新 id，刷新后页面自己的副本被判为「其他页面副本」而永远无法删除。`Editor.vue:487-489` 的注释已否决 sessionStorage 方案（复制标签页会共享 id），改用 BroadcastChannel 存活探测。
+
+**④ `fb966f8` 移除 `ory/fosite`** —— govulncheck 4 → 0，二进制 **54 MB → 32 MB**，编入包 692 → 423，`go.sum` 减少 665 行。
+默认部署本就不启用 OAuth（未设置 `SEDGE_AGENT_OAUTH_CLIENTS_FILE` 时只有个人令牌可用），`AuthenticateAgent` 也是先查 `agent_grants.token_hash`、未命中才回落 OAuth。顺带修正一个隐性缺陷：`agent_management_extra.go` 把 `AgentIssuer` 传给 `CreatePreviewAuthorized` 的 **adminOrigin** 参数，而 `AgentIssuer` 只在配置 OAuth 时非空——AI 发起的主题预览此前必须配置 OAuth 才能工作，改用 `a.Themes.AdminOrigin`。
+测试语义变化：OAuth 时代「同一 grant + 更窄 scope」返回 403，移除后只能「另一个操作更少的 grant」，回执与计划不可见返回 **404**，两者都是拒绝，断言改为接受 403 或 404。撤销后令牌失效的覆盖由既有的 `TestAgentPATScopeRevocationAndSessionIsolation` 承担。
+
+**⑤ `10a306b` / `8f55cdd` / `c9ba947` CI 阻断修复**（本节后续补充）
+- 重算 Go 第三方许可：移除 fosite 后 `docs/go-dependency-licenses.json` 与 `go-third-party-notices.txt` 仍声明 `ory/fosite v0.49.0`，而 `.cnb.yml:325` 强制 `--check`，go-core 流水线必然失败。模块数 93 → 47。脚本要求 `go env GOVERSION` 精确等于 go.mod 的 `go` 指令（本机 1.27.5 ≠ 1.27.4），且固定以 `GOOS=linux GOARCH=amd64` 解析依赖，因此须在 Dockerfile.core 同款 `golang:1.27.4-bookworm` 镜像内、先 `go mod download` 后运行——**同一容器内不先下载模块缓存会让 `go list -deps -e` 返回 0 个模块并误报过期**。
+- 移除前端指向已删 `/oauth/authorize` 的 `resumeOAuth()` 死代码及其测试。
+- 修复 `validate` 流水线的 `npm run audit:dependencies`：`tar` ^7.5.24 → ^8.1.9（仅 `tools/theme-bootstrap.ts` 用 `create()` 打包，已实际打包解压验证）、`wrangler` 4.169.1 → 4.176.0、`cross-spawn` 7.0.6 → 修复版、`minimatch` 用 `overrides` 强制 ^11.0.18（漏洞范围到 11.0.7，而 eslint 与 typescript-eslint 的依赖范围不允许更高补丁版，`npm audit fix` 连跑两次仍停在 11.0.3）。依赖树变化后同步重算 `docs/dependency-licenses.json`（862 个包）。
+
 ## 4. 审计结论：确认安全的部分
 
 以下经逐行核查未发现可利用缺陷，均附依据：
@@ -81,7 +107,7 @@
 - **边车注入**：`.env` 与 compose 命令注入需三层同时失守——`compose.go:60` 与 `config.go:90` 拒绝空白/引号/换行，`updater.StableTag` 逐字符只放行 `v`+数字+`.`；docker 命令走 argv 数组且环境变量为固定白名单。**不存在通过边车获得宿主机 root 的路径。**
 - **子进程生命周期**：`exec.CommandContext` + `Setpgid` + `kill(-pgid, SIGKILL)` + `WaitDelay`；stderr 有界缓冲达上限时截断而非阻塞；输入摘要在写入前、复制后、提取时三次复核。
 - **SQLite**：写连接 `MaxOpenConns(1)` + 进程内 `writeGate`，读池独立且 `_query_only=true`；嵌套事务用原子计数器命名 SAVEPOINT，跨库嵌套显式拒绝；备份用在线 backup API 在独立只读连接上进行，WAL 模式下不阻塞写；恢复只写新目录并以 `os.Rename` 原子提交。
-- **AI/MCP 令牌**：`Public: true` + `EnforcePKCE` + 强制 S256，仅 `authorization_code`/`refresh_token`，无隐式流与 `client_credentials`；审批要求 step-up 并复核原始 query 未被篡改。**未发现审批绕过。**
+- **AI/MCP 令牌**：审计时为 `Public: true` + `EnforcePKCE` + 强制 S256，仅 `authorization_code`/`refresh_token`，无隐式流与 `client_credentials`；审批要求 step-up 并复核原始 query 未被篡改，**未发现审批绕过**。该 OAuth 通道已于 §3.1 ④ 整体移除，现只保留 `agent_grants` 个人令牌（SHA256 存储，`AuthenticateAgent` 单路径校验）。
 
 ## 5. E2E 基线与 flaky 根因
 
@@ -91,19 +117,18 @@
 
 ## 6. 剩余需人工处理的事项
 
-### 依赖漏洞（本轮未修，需决策）
+### 依赖漏洞（已全部处置）
 
-- **`govulncheck` 4 个可达漏洞**：
-  - `GO-2026-7051`（`golang.org/x/net@v0.63.0`，IDNA 处理 CPU 消耗，**修复版本 v0.64.0 可用**），经 `contracts/bindings.go:48` 的 `idna.Profile.ToASCII` 可达。
-  - `GO-2026-6813` / `6812` / `6810`（`go-jose/v3@v3.0.5`，JSON 解析 panic、深层嵌套栈耗尽、RSA JWK DoS），**上游 Fixed in: N/A**，经 `security/agent_oauth.go:268` 的 fosite 令牌端点可达。
-  - 建议：升级 `x/net` 到 v0.64.0；go-jose 三项无上游修复，需评估是否收敛 `ory/fosite` 依赖树（任务已提出该问题），或在 `/oauth/token` 前置更严格的长度与速率限制作为缓解。
-- **`npm audit` 19 个**：`tar@7.5.24`（20+ 条符号链接逃逸 high，仅 `tools/theme-bootstrap.ts` 用于**打包**而非解压，风险有限）、`cross-spawn` critical（仅 Windows 命令注入）、`wrangler`→`miniflare`→`ws`（13 条 high，来自 `packages/publisher`）。需确认这些是否进入生产镜像——`Dockerfile.core:55` 已移除 publisher，但根 `node_modules` 仍安装它。
+- **`govulncheck` 4 → 0**：
+  - `GO-2026-7051`（`golang.org/x/net@v0.63.0` IDNA CPU 消耗）→ 升级到 v0.64.0（连带 `x/crypto` v0.60.0）。
+  - `GO-2026-6813` / `6812` / `6810`（`go-jose/v3@v3.0.5`，上游 Fixed in: N/A）→ 移除 `ory/fosite` 后整体消失。**更正一处此前的判断**：`go-webauthn v0.18.2` 并不依赖 go-jose，v3 的唯一引入路径是 `internal/security → fosite → go-jose/v3`，因此移除 fosite 确实能消除这三项。
+- **`npm audit` high 及以上 → 0**：详见 §3.1。剩余 4 个 moderate 属 `astro → svgo → css-select/css-what`，修复需把 astro 降级到 5.15.9，不触发 `--audit-level=high` 阈值。
 
 ### 架构与重构（需授权或较大改动）
 
 - **镜像瘦身**：实测完整 `ffmpeg` 在 Debian bookworm 占 **374 MiB**（拉入 196 个包，含 X11/OpenCL/全部编解码器），而项目只用 `ffprobe` 做只读探测（`ffprobe` 本体 199 KB，却链接 213 个动态库）。删二进制只省 4 MiB，重量在库。需评估替换为精简 ffprobe 方案。
 - **前端巨型文件**：`Editor.vue`（2022 行）、`Themes.vue`（1427 行）、`AgentAccess.vue`（1208 行）、`AssetLibrary.vue`（912 行）、`milkdown.ts`（909 行）。已给出可抽离的 composable 与**明确标注不可动**的部分（`loadVersion` 序号体系、幂等回执顺序、`begin()` 双序号、milkdown 无损往返不变量、三序号体系）。建议顺序：先补媒体上传 E2E → 再抽 `useUploadQueue` → 再补主题预览 E2E → 再抽 `useThemePreview`。
-- **前端剩余 P1**（本轮未修）：`discardRecovery` 刷新后永远无法丢弃自己的恢复副本（`instanceId` 每次加载重新生成，而 `sessionStorage` 方案被 `Editor.vue:487-489` 的注释以「复制标签页会共享 id」为由明确否决，需引入存活检测）；`plugins` 请求 fire-and-forget 导致保存被静默吞掉；`AssetLibrary` 详情面板会被过期响应重新打开；5xx 保存失败后错误状态被部分吞没。
+- **前端 P1 已全部修复**：见 §3.1 的 ④。
 - **前端 P2**：`ContentList` 搜索过期错误覆盖、`milkdown` `applyDocument`（已修）、`Themes` 并发刷新提前清 loading、`AssetLibrary` 轮询作废用户查找、归档素材无二次确认、离开编辑器未中止上传。
 
 ### E2E 覆盖盲区
@@ -117,7 +142,8 @@
 - `/compose/.env` 只能有一行 `SEDGE_CORE_IMAGE=`（重复键会被拒绝更新，站点保持原版本）。
 - `SEDGE_REGISTRY_USERNAME/PASSWORD` 若配置，realm host 绑定修复才生效。
 - 2 GiB 与 8 GiB 主机各跑一次 `install.py` → `core setup` → 启动 → 发布，记录 `/health`、构建峰值与磁盘余量。
-- 在线更新实机演练（含坏镜像回滚）、源主机不可用前提下的全量与纯库恢复、Firefox/WebKit 与移动视口验收。
+- 在线更新实机演练（含坏镜像回滚）、源主机不可用前提下的全量与纯库恢复、移动视口与触摸/屏幕阅读器验收。
+  （Firefox/WebKit 已由 CNB `browser-e2e` 流水线以 `SEDGE_E2E_ENGINES: chromium,webkit,firefox` 覆盖并通过，不再列为待验收。）
 
 ### 其他
 

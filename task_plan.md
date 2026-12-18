@@ -21,10 +21,11 @@
 
 ## 待完成（需要目标环境或明确授权）
 
-- [ ] **依赖漏洞处置**：`golang.org/x/net` 升级到 v0.64.0（GO-2026-7051）；`go-jose/v3` 三项无上游修复，需决定是否收敛 `ory/fosite` 依赖树或在 `/oauth/token` 前置长度与速率限制；`npm audit` 19 项需确认 `tar`/`wrangler` 是否进入生产镜像。
-- [ ] **镜像瘦身**：`ffmpeg` 占 374 MiB 而实际只用 `ffprobe`，需评估精简方案并重建镜像、刷新 `tools/runtime-digest.txt`。
-- [ ] **前端巨型文件治理**：按「先补媒体上传 E2E → 抽 `useUploadQueue` → 补主题预览 E2E → 抽 `useThemePreview`」顺序推进；不可动 `loadVersion` 序号体系、幂等回执顺序、`begin()` 双序号与 milkdown 无损往返不变量。
-- [ ] **前端剩余 P1**：`discardRecovery` 刷新后无法丢弃自己的恢复副本（需引入存活检测，`sessionStorage` 方案已被 `Editor.vue:487-489` 的注释否决）、`plugins` 请求 fire-and-forget 吞掉保存、`AssetLibrary` 详情面板被过期响应重开、5xx 保存失败错误状态被吞没。
+- [x] **依赖漏洞处置**：`golang.org/x/net` 升到 v0.64.0；`ory/fosite` 整体移除，go-jose/v3 三项随之消失。`govulncheck` 4 → 0。`npm audit` high 及以上清零（`tar` ^8.1.9、`wrangler` 4.176.0、`cross-spawn` 修复版、`minimatch` 用 `overrides` 强制 ^11.0.18），仅剩 4 个 moderate（astro 降级才能修，不触发 high 阈值）。
+- [x] **镜像瘦身**：移除 ffmpeg 依赖链带入的 Mesa，core 镜像 1.56 GB → 1.38 GB，`tests/go-production-stack.py` 13/13 通过，`tools/runtime-digest.txt` 仍 65 字节。
+- [ ] **前端巨型文件治理**（用户决定先记录、暂不改）：按「先补媒体上传 E2E → 抽 `useUploadQueue` → 补主题预览 E2E → 抽 `useThemePreview`」顺序推进；不可动 `loadVersion` 序号体系、幂等回执顺序、`begin()` 双序号与 milkdown 无损往返不变量。
+- [x] **前端 4 项 P1**：plugins 请求阻断保存、5xx 错误吞没、AssetLibrary 过期响应、恢复副本无法丢弃（BroadcastChannel 存活探测）全部修复。
+- [x] **CI 阻断**：`validate`（`audit:dependencies`）与 `go-core`（第三方许可清单）两条失败均已修复。
 - [ ] **E2E 覆盖补齐**：媒体上传全链路、主题预览与发布、备份恢复、系统更新、ContentList 批量操作当前完全无浏览器级覆盖；`draft-recovery.spec.ts` 需提前注册路由拦截并显式 `accept()` beforeunload 对话框。
 
 - [ ] **目标机安装到发布**：在 2 GiB 与 8 GiB Linux 主机各跑一次 `install.py` → `core setup` → 启动 → 发布，记录 `/health`、构建峰值与磁盘余量。

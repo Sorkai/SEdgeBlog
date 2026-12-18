@@ -161,7 +161,7 @@
   - 'package.json'
   - 'package-lock.json'
   - 'tsconfig.json'
-  - 'eslint.config.mjs'
+  - 'eslint.config.js'
   - 'playwright.config.ts'
   # 改 CI 配置或 CI 脚本本身时要能验证改动，否则「改了 CI 却没人跑」。
   - '.cnb.yml'
