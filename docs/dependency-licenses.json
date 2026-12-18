@@ -285,45 +285,45 @@
     },
     {
       "name": "@cloudflare/workerd-darwin-64",
-      "version": "1.20261127.1",
+      "version": "1.20261216.1",
       "license": "Apache-2.0",
       "location": "node_modules/@cloudflare/workerd-darwin-64"
     },
     {
       "name": "@cloudflare/workerd-darwin-arm64",
-      "version": "1.20261127.1",
+      "version": "1.20261216.1",
       "license": "Apache-2.0",
       "location": "node_modules/@cloudflare/workerd-darwin-arm64"
     },
     {
       "name": "@cloudflare/workerd-linux-64",
-      "version": "1.20261127.1",
+      "version": "1.20261216.1",
       "license": "Apache-2.0",
       "location": "node_modules/@cloudflare/workerd-linux-64"
     },
     {
       "name": "@cloudflare/workerd-linux-arm64",
-      "version": "1.20261127.1",
+      "version": "1.20261216.1",
       "license": "Apache-2.0",
       "location": "node_modules/@cloudflare/workerd-linux-arm64"
     },
     {
       "name": "@cloudflare/workerd-windows-64",
-      "version": "1.20261127.1",
+      "version": "1.20261216.1",
       "license": "Apache-2.0",
       "location": "node_modules/@cloudflare/workerd-windows-64"
     },
     {
-      "name": "@cloudflare/workers-utils",
-      "version": "0.59.0",
+      "name": "@cloudflare/workers-types",
+      "version": "5.20261216.1",
       "license": "MIT OR Apache-2.0",
-      "location": "node_modules/@cloudflare/workers-utils"
+      "location": "node_modules/@cloudflare/workers-types"
     },
     {
-      "name": "undici",
-      "version": "7.30.2",
-      "license": "MIT",
-      "location": "node_modules/@cloudflare/workers-utils/node_modules/undici"
+      "name": "@cloudflare/workers-utils",
+      "version": "0.67.0",
+      "license": "MIT OR Apache-2.0",
+      "location": "node_modules/@cloudflare/workers-utils"
     },
     {
       "name": "@codemirror/autocomplete",
@@ -836,14 +836,8 @@
       "location": "node_modules/@img/sharp-win32-x64"
     },
     {
-      "name": "@isaacs/fs-minipass",
-      "version": "4.0.1",
-      "license": "ISC",
-      "location": "node_modules/@isaacs/fs-minipass"
-    },
-    {
       "name": "@isaacs/nonrecursive-glob-match",
-      "version": "1.0.3",
+      "version": "1.1.9",
       "license": "BlueOak-1.0.0",
       "location": "node_modules/@isaacs/nonrecursive-glob-match"
     },
@@ -1394,12 +1388,6 @@
       "location": "node_modules/@types/debug"
     },
     {
-      "name": "@types/esrecurse",
-      "version": "4.3.1",
-      "license": "MIT",
-      "location": "node_modules/@types/esrecurse"
-    },
-    {
       "name": "@types/estree",
       "version": "1.0.9",
       "license": "MIT",
@@ -1527,73 +1515,79 @@
     },
     {
       "name": "@typescript-eslint/eslint-plugin",
-      "version": "8.74.0",
+      "version": "8.75.0",
       "license": "MIT",
       "location": "node_modules/@typescript-eslint/eslint-plugin"
     },
     {
       "name": "ignore",
-      "version": "7.0.17",
+      "version": "7.0.18",
       "license": "MIT",
       "location": "node_modules/@typescript-eslint/eslint-plugin/node_modules/ignore"
     },
     {
       "name": "@typescript-eslint/parser",
-      "version": "8.74.0",
+      "version": "8.75.0",
       "license": "MIT",
       "location": "node_modules/@typescript-eslint/parser"
     },
     {
+      "name": "@typescript-eslint/typescript-estree",
+      "version": "8.75.0",
+      "license": "MIT",
+      "location": "node_modules/@typescript-eslint/parser/node_modules/@typescript-eslint/typescript-estree"
+    },
+    {
       "name": "@typescript-eslint/project-service",
-      "version": "8.74.0",
+      "version": "8.75.0",
       "license": "MIT",
       "location": "node_modules/@typescript-eslint/project-service"
     },
     {
       "name": "@typescript-eslint/scope-manager",
-      "version": "8.74.0",
+      "version": "8.75.0",
       "license": "MIT",
       "location": "node_modules/@typescript-eslint/scope-manager"
     },
     {
       "name": "@typescript-eslint/tsconfig-utils",
-      "version": "8.74.0",
+      "version": "8.75.0",
       "license": "MIT",
       "location": "node_modules/@typescript-eslint/tsconfig-utils"
     },
     {
       "name": "@typescript-eslint/type-utils",
-      "version": "8.74.0",
+      "version": "8.75.0",
       "license": "MIT",
       "location": "node_modules/@typescript-eslint/type-utils"
     },
     {
+      "name": "@typescript-eslint/typescript-estree",
+      "version": "8.75.0",
+      "license": "MIT",
+      "location": "node_modules/@typescript-eslint/type-utils/node_modules/@typescript-eslint/typescript-estree"
+    },
+    {
       "name": "@typescript-eslint/types",
-      "version": "8.74.0",
+      "version": "8.75.0",
       "license": "MIT",
       "location": "node_modules/@typescript-eslint/types"
     },
     {
-      "name": "@typescript-eslint/typescript-estree",
-      "version": "8.74.0",
-      "license": "MIT",
-      "location": "node_modules/@typescript-eslint/typescript-estree"
-    },
-    {
-      "name": "semver",
-      "version": "7.8.6",
-      "license": "ISC",
-      "location": "node_modules/@typescript-eslint/typescript-estree/node_modules/semver"
-    },
-    {
       "name": "@typescript-eslint/utils",
-      "version": "8.74.0",
+      "version": "8.75.0",
       "license": "MIT",
       "location": "node_modules/@typescript-eslint/utils"
     },
     {
+      "name": "@typescript-eslint/typescript-estree",
+      "version": "8.75.0",
+      "license": "MIT",
+      "location": "node_modules/@typescript-eslint/utils/node_modules/@typescript-eslint/typescript-estree"
+    },
+    {
       "name": "@typescript-eslint/visitor-keys",
-      "version": "8.74.0",
+      "version": "8.75.0",
       "license": "MIT",
       "location": "node_modules/@typescript-eslint/visitor-keys"
     },
@@ -2264,12 +2258,6 @@
       "location": "node_modules/chokidar"
     },
     {
-      "name": "chownr",
-      "version": "3.0.0",
-      "license": "BlueOak-1.0.0",
-      "location": "node_modules/chownr"
-    },
-    {
       "name": "ci-info",
       "version": "4.5.0",
       "license": "MIT",
@@ -2397,7 +2385,7 @@
     },
     {
       "name": "cross-spawn",
-      "version": "7.0.6",
+      "version": "7.1.2",
       "license": "MIT",
       "location": "node_modules/cross-spawn"
     },
@@ -2661,7 +2649,7 @@
     },
     {
       "name": "eslint",
-      "version": "10.16.0",
+      "version": "10.17.0",
       "license": "MIT",
       "location": "node_modules/eslint"
     },
@@ -2672,14 +2660,8 @@
       "location": "node_modules/eslint-plugin-vue"
     },
     {
-      "name": "semver",
-      "version": "7.8.5",
-      "license": "ISC",
-      "location": "node_modules/eslint-plugin-vue/node_modules/semver"
-    },
-    {
       "name": "eslint-scope",
-      "version": "9.1.2",
+      "version": "9.1.3",
       "license": "BSD-2-Clause",
       "location": "node_modules/eslint-scope"
     },
@@ -2742,12 +2724,6 @@
       "version": "1.7.0",
       "license": "BSD-3-Clause",
       "location": "node_modules/esquery"
-    },
-    {
-      "name": "esrecurse",
-      "version": "4.3.0",
-      "license": "BSD-2-Clause",
-      "location": "node_modules/esrecurse"
     },
     {
       "name": "estraverse",
@@ -3723,33 +3699,27 @@
     },
     {
       "name": "miniflare",
-      "version": "5.20261127.1-beta",
+      "version": "5.20261216.0",
       "license": "MIT",
       "location": "node_modules/miniflare"
     },
     {
-      "name": "undici",
-      "version": "7.30.2",
+      "name": "@types/ws",
+      "version": "8.5.10",
       "license": "MIT",
-      "location": "node_modules/miniflare/node_modules/undici"
+      "location": "node_modules/miniflare/node_modules/@types/ws"
+    },
+    {
+      "name": "zod",
+      "version": "4.6.6",
+      "license": "MIT",
+      "location": "node_modules/miniflare/node_modules/zod"
     },
     {
       "name": "minimatch",
-      "version": "11.0.3",
+      "version": "11.0.18",
       "license": "BlueOak-1.0.0",
       "location": "node_modules/minimatch"
-    },
-    {
-      "name": "minipass",
-      "version": "7.1.3",
-      "license": "BlueOak-1.0.0",
-      "location": "node_modules/minipass"
-    },
-    {
-      "name": "minizlib",
-      "version": "3.1.0",
-      "license": "MIT",
-      "location": "node_modules/minizlib"
     },
     {
       "name": "mlly",
@@ -4442,6 +4412,12 @@
       "location": "node_modules/section-matter"
     },
     {
+      "name": "semver",
+      "version": "7.8.6",
+      "license": "ISC",
+      "location": "node_modules/semver"
+    },
+    {
       "name": "set-blocking",
       "version": "2.0.0",
       "license": "ISC",
@@ -4452,12 +4428,6 @@
       "version": "0.35.5",
       "license": "Apache-2.0",
       "location": "node_modules/sharp"
-    },
-    {
-      "name": "semver",
-      "version": "7.8.5",
-      "license": "ISC",
-      "location": "node_modules/sharp/node_modules/semver"
     },
     {
       "name": "shebang-command",
@@ -4605,7 +4575,7 @@
     },
     {
       "name": "tar",
-      "version": "7.5.24",
+      "version": "8.1.9",
       "license": "BlueOak-1.0.0",
       "location": "node_modules/tar"
     },
@@ -4707,9 +4677,15 @@
     },
     {
       "name": "typescript-eslint",
-      "version": "8.74.0",
+      "version": "8.75.0",
       "license": "MIT",
       "location": "node_modules/typescript-eslint"
+    },
+    {
+      "name": "@typescript-eslint/typescript-estree",
+      "version": "8.75.0",
+      "license": "MIT",
+      "location": "node_modules/typescript-eslint/node_modules/@typescript-eslint/typescript-estree"
     },
     {
       "name": "ufo",
@@ -4731,7 +4707,7 @@
     },
     {
       "name": "undici",
-      "version": "8.12.3",
+      "version": "8.13.1",
       "license": "MIT",
       "location": "node_modules/undici"
     },
@@ -5036,12 +5012,6 @@
       "location": "node_modules/vue-eslint-parser"
     },
     {
-      "name": "semver",
-      "version": "7.8.5",
-      "license": "ISC",
-      "location": "node_modules/vue-eslint-parser/node_modules/semver"
-    },
-    {
       "name": "vue-tsc",
       "version": "3.3.14",
       "license": "MIT",
@@ -5109,21 +5079,15 @@
     },
     {
       "name": "workerd",
-      "version": "1.20261127.1",
+      "version": "1.20261216.1",
       "license": "Apache-2.0",
       "location": "node_modules/workerd"
     },
     {
       "name": "wrangler",
-      "version": "4.169.1",
+      "version": "4.176.0",
       "license": "MIT OR Apache-2.0",
       "location": "node_modules/wrangler"
-    },
-    {
-      "name": "undici",
-      "version": "7.30.2",
-      "license": "MIT",
-      "location": "node_modules/wrangler/node_modules/undici"
     },
     {
       "name": "wrap-ansi",
@@ -5133,7 +5097,7 @@
     },
     {
       "name": "ws",
-      "version": "8.21.0",
+      "version": "8.23.1",
       "license": "MIT",
       "location": "node_modules/ws"
     },
@@ -5154,12 +5118,6 @@
       "version": "4.0.3",
       "license": "ISC",
       "location": "node_modules/y18n"
-    },
-    {
-      "name": "yallist",
-      "version": "5.0.0",
-      "license": "BlueOak-1.0.0",
-      "location": "node_modules/yallist"
     },
     {
       "name": "yaml",
@@ -5214,12 +5172,6 @@
       "version": "2.0.4",
       "license": "MIT",
       "location": "node_modules/zwitch"
-    },
-    {
-      "name": "semver",
-      "version": "7.8.6",
-      "license": "ISC",
-      "location": "packages/theme-tools/node_modules/semver"
     }
   ]
 }

@@ -58,7 +58,7 @@
     "remark-parse": "^11.0.0",
     "remark-rehype": "^11.1.2",
     "shiki": "^4.6.0",
-    "tar": "^7.5.24",
+    "tar": "^8.1.9",
     "tsx": "^4.23.15",
     "unified": "^11.0.5",
     "unist-util-visit": "^5.2.0",
@@ -79,6 +79,6 @@
   },
   "overrides": {
     "katex": "0.19.1",
-    "minimatch": "11.0.3"
+    "minimatch": "^11.0.18"
   }
 }
