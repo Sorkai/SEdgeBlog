@@ -113,8 +113,6 @@
 
 初次运行 Chromium E2E 失败，报 `cannot open database: unsupported database schema: asset_sources table_info count`。**这是本地环境残留而非代码缺陷**：`.local/e2e-runtime/blog.sqlite` 是 11 月的旧库，其 `asset_sources` 仍有 21 行 `table_info`（含已删除的 `scan_state`/`scan_version`）。移走该运行库后 **8/8 一次通过**，`draft-recovery.spec.ts` 未出现 flaky。
 
-`draft-recovery` 的 flaky 根因（未修，仅记录）：`spec:161` 对 `dirty === true` 且 `pendingSave` 非空的页面调 `reload()`，Chromium 会弹 beforeunload 对话框而 spec 未注册 `page.on('dialog')`，默认 dismiss 等于取消导航，后续断言可能跑在旧文档上。另 `spec:103-104` 的路由拦截在第二个页面 `load()` 完成之后才注册，存在窗口。根治方案是提前用 `context.route` 注册拦截、显式 `accept()` 对话框，并把等待条件从歧义的正则 `/自动保存已暂停/` 改为 `data-state` 属性。**未采用加 sleep 或提高 retries 的做法。**
-
 ## 6. 剩余需人工处理的事项
 
 ### 依赖漏洞（已全部处置）
@@ -135,6 +133,16 @@
 
 现有 7 个 spec 覆盖登录会话、step-up、发布终态、编辑器 chunk 失败、IME、PWA 离线、草稿恢复。**完全无 E2E 覆盖**：媒体上传全链路（复杂度最高）、主题预览与发布、备份恢复（仅覆盖下载的 step-up）、系统更新、ContentList 批量操作。
 
+### 部署前需留意（已在本地验证的部分）
+
+- **Mesa 裁剪的 amd64 验证已完成**（`--platform linux/amd64` 实测）：`libgl1-mesa-dri` 与 `libLLVM-15.so` 同样不在 ffprobe 与 libvips 的 ldd 闭包内；`libicudata.so.72` 两者都需要（保留）。裁剪 `/usr` 685 → 548 MiB（省 136 MiB，arm64 为 129 MiB），mp4/webm/mp3 的 ffprobe 输出逐字节一致，ffprobe 与 libvips 缺失库均为 0。**目标服务器首次构建无需再做这项确认。**
+
+### 仍需在目标环境或后续处理
+
+- `draft-recovery.spec.ts` 的 flaky 根因已定位但**未落代码修复**：`spec:161` 对 `dirty === true` 且 `pendingSave` 非空的页面调 `reload()`，Chromium 弹 beforeunload 对话框而 spec 未注册 `page.on('dialog')`（默认 dismiss 等于取消导航）；另 `spec:103-104` 的路由拦截在第二个页面 `load()` 完成之后才注册。根治方案是提前用 `context.route` 注册拦截、显式 `accept()` 对话框，并把等待条件从歧义的正则 `/自动保存已暂停/` 改为 `data-state` 属性。**未采用加 sleep 或提高 retries 的做法。**
+- 后台 goroutine 无 `recover` 兜底（`httpapi/worker.go`、`executor/manager.go`、`assets/cleanup.go` 及三个心跳 goroutine），任一 panic 会终止进程。
+- `runSchedules` / `QueueServiceRefresh` 在写事务内含重活，内容量大时可能长时间持写闸门。
+
 ### 目标 Linux 生产机人工验收
 
 - `TRUSTED_PROXY_CIDRS` 需按实际 Docker 网桥网段确认；前置反代必须正确转发 `Host` 与 `X-Forwarded-Proto`。
@@ -149,6 +157,4 @@
 
 - `golangci-lint` 剩余 237 条：errcheck 216（已核查为惯用清理、defer 释放与测试 setup）、staticcheck 21（ST1005 误报 7、QF1001 德摩根 8、SA1019 弃用 API 3、ST1012 错误变量命名 1、ST1023 1）。
 - `verify-hosted.sh` 两处 SC2337、`hadolint` 4 处 DL3008 未修（均为既有告警，无安全影响）。
-- 后台 goroutine 无 `recover`（`httpapi/worker.go`、`executor/manager.go`、`assets/cleanup.go` 及三个心跳 goroutine），任一 panic 会终止进程。
-- 更新维护闸门（`FreezeWrites`/`Close`/`Wait`）生产零调用，仅测试使用，注释宣称的写冻结在生产中不成立。
 - `runSchedules` / `QueueServiceRefresh` 在写事务内含重活，内容量大时可能长时间持写闸门。
