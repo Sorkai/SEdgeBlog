@@ -2397,9 +2397,21 @@
     },
     {
       "name": "css-select",
-      "version": "6.0.0",
+      "version": "7.0.0",
       "license": "BSD-2-Clause",
       "location": "node_modules/css-select"
+    },
+    {
+      "name": "boolbase",
+      "version": "2.0.0",
+      "license": "ISC",
+      "location": "node_modules/css-select/node_modules/boolbase"
+    },
+    {
+      "name": "nth-check",
+      "version": "3.0.1",
+      "license": "BSD-2-Clause",
+      "location": "node_modules/css-select/node_modules/nth-check"
     },
     {
       "name": "css-tree",
@@ -2409,7 +2421,7 @@
     },
     {
       "name": "css-what",
-      "version": "7.0.0",
+      "version": "8.1.0",
       "license": "BSD-2-Clause",
       "location": "node_modules/css-what"
     },
@@ -2529,25 +2541,25 @@
     },
     {
       "name": "dom-serializer",
-      "version": "2.0.0",
+      "version": "3.2.0",
       "license": "MIT",
       "location": "node_modules/dom-serializer"
     },
     {
       "name": "entities",
-      "version": "4.5.0",
+      "version": "9.0.0",
       "license": "BSD-2-Clause",
       "location": "node_modules/dom-serializer/node_modules/entities"
     },
     {
       "name": "domelementtype",
-      "version": "2.3.0",
+      "version": "3.0.0",
       "license": "BSD-2-Clause",
       "location": "node_modules/domelementtype"
     },
     {
       "name": "domhandler",
-      "version": "5.0.3",
+      "version": "6.0.1",
       "license": "BSD-2-Clause",
       "location": "node_modules/domhandler"
     },
@@ -2559,7 +2571,7 @@
     },
     {
       "name": "domutils",
-      "version": "3.2.2",
+      "version": "4.1.2",
       "license": "BSD-2-Clause",
       "location": "node_modules/domutils"
     },
@@ -4707,7 +4719,7 @@
     },
     {
       "name": "undici",
-      "version": "8.13.1",
+      "version": "8.14.1",
       "license": "MIT",
       "location": "node_modules/undici"
     },

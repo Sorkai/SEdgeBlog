@@ -131,9 +131,10 @@ test('普通源码或文档里出现合成令牌时门禁失败，且日志不�
 
 test('硬编码凭据的赋值形式同样被拦截', () => {
   const file = 'tools/__gate-assigned.ts';
+  const syntheticKey = ['zz4Qb7xT1nR9', 'wK2mY6vC8dF0', 'hJ3sL5p'].join('');
   writeFileSync(
     join(root, file),
-    `export const config = { apiKey: 'zz4Qb7xT1nR9wK2mY6vC8dF0hJ3sL5p' };\n`,
+    `export const config = { apiKey: '${syntheticKey}' };\n`,
   );
   try {
     const result = run();
@@ -145,7 +146,7 @@ test('硬编码凭据的赋值形式同样被拦截', () => {
       ),
       JSON.stringify(report.files),
     );
-    assert(!result.stderr.includes('zz4Qb7xT1nR9wK2mY6vC8dF0hJ3sL5p'));
+    assert(!result.stderr.includes(syntheticKey));
   } finally {
     rmSync(join(root, file), { force: true });
   }

@@ -78,7 +78,10 @@
     "typescript-eslint": "^8.74.0"
   },
   "overrides": {
+    "css-select": "^7.0.0",
+    "css-what": "^8.1.0",
     "katex": "0.19.1",
-    "minimatch": "^11.0.18"
+    "minimatch": "^11.0.18",
+    "undici": "^8.14.1"
   }
 }

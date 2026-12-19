@@ -3,7 +3,7 @@
 # the built admin SPA, the theme renderer and the native image processor all live
 # here, and build/render/media jobs run as bounded child processes of the core.
 ARG GO_IMAGE=golang:1.27.5-bookworm@sha256:c86144cee9ad7147914f483dad1b52a6442f6330eb5f092b9647d1719822990c
-ARG NODE_IMAGE=node:24.20.0-bookworm-slim@sha256:ba849c60be29959425b8734d57b8b4b7d56f98edd9504c9af091d5281095a71e
+ARG NODE_IMAGE=node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
 ARG APT_MIRROR=mirrors.aliyun.com
 ARG NPM_REGISTRY=https://registry.npmmirror.com/
 ARG GOPROXY=https://goproxy.cn,direct
@@ -102,7 +102,7 @@ ARG SEDGE_RELEASE_COMMIT=unknown
 RUN if [ "$APT_MIRROR" != "deb.debian.org" ]; then \
       sed -i "s|deb.debian.org|${APT_MIRROR}|g" /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list 2>/dev/null || true; \
     fi; \
-    apt-get update && apt-get install -y --no-install-recommends \
+    apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends \
       ca-certificates libvips42 ffmpeg && rm -rf /var/lib/apt/lists/* && \
     # ffmpeg's dependency chain pulls Mesa (libgl1-mesa-dri plus libllvm15) for
     # OpenGL software rendering, about 129 MiB on arm64. Nothing in this image

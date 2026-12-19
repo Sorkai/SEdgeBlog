@@ -172,7 +172,12 @@ func TestSearchPushRetryValidationAndAuthorization(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	hash, err := cryptox.HashPassword("SearchPushRetryPass123!")
+	testPass, err := database.NewID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	testPass = "Test!" + testPass
+	hash, err := cryptox.HashPassword(testPass)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +192,11 @@ func TestSearchPushRetryValidationAndAuthorization(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	loginReq := httptest.NewRequest(http.MethodPost, "/api/auth/login", bytes.NewBufferString(`{"username":"owner","password":"SearchPushRetryPass123!"}`))
+	loginBody, err := json.Marshal(map[string]string{"username": "owner", "password": testPass})
+	if err != nil {
+		t.Fatal(err)
+	}
+	loginReq := httptest.NewRequest(http.MethodPost, "/api/auth/login", bytes.NewReader(loginBody))
 	loginReq.Header.Set("Content-Type", "application/json")
 	loginReq.Header.Set("Origin", "http://localhost")
 	loginW := httptest.NewRecorder()

@@ -7,7 +7,7 @@ export const runtimeRoot = resolve(
   dirname(fileURLToPath(import.meta.url)),
   '../../..',
 );
-export const RUNTIME_NODE_VERSION = '24.20.0';
+export const RUNTIME_NODE_VERSION = '24.24.0';
 export function runtimeDigest(): string {
   const files: { path: string; sha256: string }[] = [];
   const hash = (bytes: string | Uint8Array) =>
