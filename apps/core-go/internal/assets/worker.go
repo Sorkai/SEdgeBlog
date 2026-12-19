@@ -14,6 +14,7 @@ import (
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/apierr"
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/assets/protocol"
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/database"
+	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/safego"
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/security"
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/storage"
 )
@@ -104,6 +105,10 @@ func (s *Service) RunJob(ctx context.Context, id string) (worked bool, err error
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		defer safego.Recover("assets.heartbeat", func(any) {
+			lost.Store(true)
+			cancel()
+		})
 		ticker := time.NewTicker(10 * time.Second)
 		defer ticker.Stop()
 		for {

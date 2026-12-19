@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
@@ -44,7 +46,12 @@ func Serve(ctx context.Context, engine *Engine, socket string) error {
 	if err = os.Chmod(socket, 0600); err != nil {
 		return err
 	}
-	server := &http.Server{Handler: routes(engine), ReadHeaderTimeout: 10 * time.Second}
+	server := &http.Server{
+		Handler:           recoverPanics(routes(engine)),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    32768,
+	}
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -56,6 +63,18 @@ func Serve(ctx context.Context, engine *Engine, socket string) error {
 		return nil
 	}
 	return err
+}
+
+func recoverPanics(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if p := recover(); p != nil {
+				slog.Error("updater handler panic", "method", r.Method, "path", r.URL.Path, "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
+				fail(w, http.StatusInternalServerError, "UPDATER_FAILED", "更新服务暂时不可用")
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
 }
 
 func routes(engine *Engine) http.Handler {

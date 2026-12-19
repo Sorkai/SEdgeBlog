@@ -29,6 +29,7 @@ import (
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/httpapi"
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/installation"
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/operations"
+	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/safego"
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/security"
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/themes"
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/version"
@@ -268,11 +269,16 @@ func run() error {
 		return nil
 	}
 	stop, closeSignal := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	workerCtx, cancelWorkers := context.WithCancel(context.Background())
 	var workers sync.WaitGroup
-	defer func() { closeSignal(); workers.Wait() }()
+	defer func() {
+		cancelWorkers()
+		workers.Wait()
+		closeSignal()
+	}()
 	var manager *executor.Manager
 	if command == "serve" {
-		manager, e = config.LoadExecutors(stop, db)
+		manager, e = config.LoadExecutors(workerCtx, db)
 		if e != nil {
 			return e
 		}
@@ -293,7 +299,11 @@ func run() error {
 	}
 	if manager != nil {
 		workers.Add(1)
-		go func() { defer workers.Done(); manager.Run(stop) }()
+		go func() {
+			defer workers.Done()
+			defer safego.Recover("executor.manager", nil)
+			manager.Run(workerCtx)
+		}()
 	}
 
 	if command == "backup" {
@@ -343,7 +353,11 @@ func run() error {
 	server := &http.Server{Handler: installation.BackendHandler(app.Handler(), maintenance, app.Security), ReadHeaderTimeout: c.HTTP.ReadHeaderTimeout, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32768}
 	if !maintenance {
 		workers.Add(1)
-		go func() { defer workers.Done(); app.Run(stop) }()
+		go func() {
+			defer workers.Done()
+			defer safego.Recover("httpapi.worker", nil)
+			app.Run(workerCtx)
+		}()
 	}
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()

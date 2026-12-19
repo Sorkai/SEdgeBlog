@@ -193,21 +193,39 @@ function position(source, index) {
   return { line, column: index - (before.lastIndexOf('\n') + 1) + 1 };
 }
 
+const UNESCAPED_JSON_LD =
+  /\.replace\(\s*\/(?:<|\\u003c|\\x3c)\/g|\.replace\(\s*['"]<['"]|\.replaceAll\(\s*['"]<['"]/i;
+
 export function inspectTemplate(name, source) {
   const names = taintedNames(source);
   const findings = [];
   for (const match of source.matchAll(/set:html/g)) {
     const text = readSetHtmlValue(source, match.index + 'set:html'.length);
-    if (!text || !visitors(text, names)) continue;
+    if (!text) continue;
     const at = position(source, match.index);
-    findings.push({
-      file: name,
-      line: at.line,
-      column: at.column,
-      expression: `set:html={${text}}`
-        .replace(/\s+/g, ' ')
-        .slice(0, SNIPPET_LIMIT),
-    });
+    const expression = `set:html={${text}}`
+      .replace(/\s+/g, ' ')
+      .slice(0, SNIPPET_LIMIT);
+    if (visitors(text, names)) {
+      findings.push({
+        file: name,
+        line: at.line,
+        column: at.column,
+        kind: 'visitor',
+        expression,
+      });
+    } else if (
+      /\bJSON\.stringify\s*\(/.test(text) &&
+      !UNESCAPED_JSON_LD.test(text)
+    ) {
+      findings.push({
+        file: name,
+        line: at.line,
+        column: at.column,
+        kind: 'json',
+        expression,
+      });
+    }
   }
   return findings;
 }
@@ -254,15 +272,31 @@ async function main() {
     );
     return;
   }
-  console.error('主题模板把访客留言交给 set:html，会形成存储型 XSS：');
-  for (const finding of findings)
+  const visitorFindings = findings.filter((item) => item.kind === 'visitor');
+  const jsonFindings = findings.filter((item) => item.kind === 'json');
+  if (visitorFindings.length) {
+    console.error('主题模板把访客留言交给 set:html，会形成存储型 XSS：');
+    for (const finding of visitorFindings)
+      console.error(
+        `  ${finding.file}:${finding.line}:${finding.column}  ${finding.expression}`,
+      );
     console.error(
-      `  ${finding.file}:${finding.line}:${finding.column}  ${finding.expression}`,
+      '\n留言与访客字段是纯文本，请改用默认转义（{comment.body}）。确实需要富文本时，' +
+        '先用受控的 sanitizer 渲染出结果再 set:html，并在此处说明理由。',
     );
-  console.error(
-    '\n留言与访客字段是纯文本，请改用默认转义（{comment.body}）。确实需要富文本时，' +
-      '先用受控的 sanitizer 渲染出结果再 set:html，并在此处说明理由。',
-  );
+  }
+  if (jsonFindings.length) {
+    console.error(
+      '主题模板在 set:html 中直接输出 JSON.stringify，若含 </script> 会形成脚本逃逸 XSS：',
+    );
+    for (const finding of jsonFindings)
+      console.error(
+        `  ${finding.file}:${finding.line}:${finding.column}  ${finding.expression}`,
+      );
+    console.error(
+      "\n请对 JSON.stringify 结果补上 .replace(/</g, '\\\\u003c') 转义。",
+    );
+  }
   process.exitCode = 1;
 }
 

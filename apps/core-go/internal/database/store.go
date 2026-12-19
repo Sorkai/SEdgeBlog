@@ -146,6 +146,9 @@ func Open(path string, options Options) (*Store, error) {
 	if err = w.PingContext(ctx); err != nil {
 		return nil, err
 	}
+	if _, err = w.ExecContext(ctx, "PRAGMA journal_size_limit = 67108864"); err != nil {
+		return nil, err
+	}
 	var version string
 	if err = w.QueryRowContext(ctx, "SELECT sqlite_version()").Scan(&version); err != nil {
 		return nil, err
@@ -495,6 +498,15 @@ func (s *Store) acquireWriter(ctx context.Context) error {
 	}
 }
 func (s *Store) releaseWriter() { <-s.writeGate }
+
+// Checkpoint bounds WAL growth without blocking concurrent readers or writers.
+func (s *Store) Checkpoint(ctx context.Context) error {
+	if _, err := s.Write.ExecContext(ctx, "PRAGMA journal_size_limit = 67108864"); err != nil {
+		return err
+	}
+	_, err := s.Write.ExecContext(ctx, "PRAGMA wal_checkpoint(PASSIVE)")
+	return err
+}
 
 // TryTx is reserved for optional telemetry: it never waits behind business
 // writes and temporarily uses SQLite's immediate busy failure on the same

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -271,7 +272,8 @@ func receiveThemeArchive(r *http.Request, root string) (path string, err error) 
 			break
 		}
 		if e != nil {
-			if bounded.N <= 0 {
+			var maxBytes *http.MaxBytesError
+			if bounded.N <= 0 || errors.As(e, &maxBytes) {
 				return path, apierr.New(413, "THEME_ARCHIVE_TOO_LARGE", "主题包超过大小限制")
 			}
 			return path, apierr.New(400, "THEME_FORM_INVALID", "主题上传格式无效")
@@ -286,6 +288,10 @@ func receiveThemeArchive(r *http.Request, root string) (path string, err error) 
 			v, e := io.ReadAll(io.LimitReader(part, 6))
 			part.Close()
 			if e != nil {
+				var maxBytes *http.MaxBytesError
+				if errors.As(e, &maxBytes) {
+					return path, apierr.New(413, "THEME_ARCHIVE_TOO_LARGE", "主题包超过大小限制")
+				}
 				return path, e
 			}
 			trusted = string(v) == "true"
@@ -309,6 +315,10 @@ func receiveThemeArchive(r *http.Request, root string) (path string, err error) 
 			closeError := f.Close()
 			part.Close()
 			if e != nil {
+				var maxBytes *http.MaxBytesError
+				if errors.As(e, &maxBytes) {
+					return path, apierr.New(413, "THEME_ARCHIVE_TOO_LARGE", "主题包超过大小限制")
+				}
 				return path, e
 			}
 			if closeError != nil {

@@ -20,6 +20,7 @@ import (
 
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/apierr"
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/database"
+	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/safego"
 )
 
 type KindSpec struct {
@@ -489,6 +490,11 @@ func (m *Manager) dispatch(ctx context.Context) {
 					m.mu.Unlock()
 					m.wg.Done()
 				}()
+				defer safego.Recover("executor.task", func(any) {
+					if _, dbErr := m.DB.Exec(context.WithoutCancel(ctx), "UPDATE go_executor_tasks SET state='failed',error_code='PANIC',updated_at=? WHERE id=? AND state='running'", m.now(), id); dbErr != nil {
+						slog.Error("failed to persist panicked executor task state", "id", id, "kind", kind, "error", dbErr.Error())
+					}
+				})
 				m.execute(ctx, kind, id, spec)
 			}(kind, id, spec)
 		}

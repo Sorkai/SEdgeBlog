@@ -111,7 +111,7 @@ if [ -n "$core" ]; then
     bad "core 未开启只读根文件系统（ReadonlyRootfs=$ro_root）"
   fi
   cap_drop="$(docker inspect --format '{{json .HostConfig.CapDrop}}' "$core" 2>/dev/null || true)"
-  if printf '%s' "$cap_drop" | grep -q '"ALL"'; then
+  if grep -q '"ALL"' <<< "$cap_drop"; then
     ok "core 已丢弃全部 Linux capabilities"
   else
     bad "core 未配置 cap_drop: ALL（$cap_drop）"
@@ -145,7 +145,7 @@ section "核心健康"
 port="$(sed -n 's/^SEDGE_PORT=//p' "$env_file" 2>/dev/null | head -n 1)"
 port="${port:-3000}"
 health="$(curl -fsS --max-time 5 "http://127.0.0.1:$port/health" 2>/dev/null || true)"
-if printf '%s' "$health" | grep -q '"status":"ok"'; then
+if grep -q '"status":"ok"' <<< "$health"; then
   ok "GET /health 200：$health"
 else
   bad "http://127.0.0.1:$port/health 未返回 200"

@@ -24,9 +24,9 @@ const WRITING_ROUTES = [
 // A rejected save is what leaves a page holding an unsaved copy: the editor
 // pauses autosave and keeps writing its own recovery copy. Blocking the writing
 // calls makes that state deterministic instead of racing the 1.2 s autosave.
-const failWritingCalls = async (page: Page) => {
+const failWritingCalls = async (target: { route: Page['route'] }) => {
   for (const pattern of WRITING_ROUTES)
-    await page.route(pattern, (route) =>
+    await target.route(pattern, (route) =>
       route.fulfill({
         status: 503,
         contentType: 'application/json',
@@ -40,15 +40,15 @@ const failWritingCalls = async (page: Page) => {
     );
 };
 
-const allowWritingCalls = async (page: Page) => {
-  for (const pattern of WRITING_ROUTES) await page.unroute(pattern);
+const allowWritingCalls = async (target: { unroute: Page['unroute'] }) => {
+  for (const pattern of WRITING_ROUTES) await target.unroute(pattern);
 };
 
 const waitForAutosavePaused = (page: Page) =>
   page.waitForFunction(
     `(() => {
       const state = document.querySelector('.save-state');
-      return !!state && /自动保存已暂停/.test(state.textContent || '');
+      return !!state && state.getAttribute('data-state') === 'paused';
     })()`,
     undefined,
     { timeout: TIMEOUT.navigation },
@@ -58,7 +58,7 @@ const waitForSaved = (page: Page) =>
   page.waitForFunction(
     `(() => {
       const state = document.querySelector('.save-state');
-      return !!state && /^已保存/.test((state.textContent || '').trim());
+      return !!state && state.getAttribute('data-state') === 'saved';
     })()`,
     undefined,
     { timeout: TIMEOUT.navigation },
@@ -86,6 +86,7 @@ test('两个页面同时编辑同一篇文章时各自保留未保存正文', as
     link.textContent = '在第二个标签页打开同一篇文章';
     document.body.appendChild(link);
   }, editorPath);
+  await failWritingCalls(context);
   const opened = context.waitForEvent('page');
   await page.locator('#e2e-open-second').click();
   const second = (await opened) as Page;
@@ -100,8 +101,6 @@ test('两个页面同时编辑同一篇文章时各自保留未保存正文', as
     timeout: TIMEOUT.navigation,
   });
   await waitForSourceEditor(second);
-  await failWritingCalls(page);
-  await failWritingCalls(second);
   expect(await readRecoveryCopies(page, contentId)).toHaveLength(0);
   expect(await readRecoveryCopies(second, contentId)).toHaveLength(0);
 
@@ -126,7 +125,8 @@ test('两个页面同时编辑同一篇文章时各自保留未保存正文', as
   expect(copyB!.body).not.toContain('页面 A 的未保存修改');
 
   // --- saving in page A must not remove page B's copy --------------------
-  await allowWritingCalls(page);
+  await allowWritingCalls(context);
+  await failWritingCalls(second);
   await page.getByRole('button', { name: '保存草稿' }).click();
   await waitForSaved(page);
   const afterSave = await readRecoveryCopies(page, contentId);
@@ -158,6 +158,7 @@ test('两个页面同时编辑同一篇文章时各自保留未保存正文', as
   expect(copyB!.body).toContain('页面 B 的未保存修改');
 
   // --- a reload still finds the copy that page wrote ---------------------
+  second.once('dialog', (dialog) => void dialog.accept());
   await second.reload({ waitUntil: 'domcontentloaded' });
   await second.waitForSelector('.editor-header', {
     timeout: TIMEOUT.navigation,

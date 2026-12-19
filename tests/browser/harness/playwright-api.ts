@@ -69,6 +69,11 @@ export interface Cookie {
   expires: number;
 }
 
+export interface Dialog {
+  accept(promptText?: string): Promise<void>;
+  dismiss(): Promise<void>;
+}
+
 export interface Page {
   goto(
     url: string,
@@ -121,6 +126,7 @@ export interface Page {
   context(): BrowserContext;
   close(options?: { runBeforeUnload?: boolean }): Promise<void>;
   on(event: string, handler: (...args: never[]) => void): void;
+  once(event: 'dialog', handler: (dialog: Dialog) => void): void;
   screenshot(options?: {
     fullPage?: boolean;
     timeout?: number;
@@ -143,6 +149,11 @@ export interface BrowserContext {
     event: string,
     options?: { timeout?: number; predicate?: (value: unknown) => boolean },
   ): Promise<unknown>;
+  route(
+    pattern: string,
+    handler: (route: Route, request: Request) => Promise<void> | void,
+  ): Promise<void>;
+  unroute(pattern: string): Promise<void>;
 }
 
 export interface Route {

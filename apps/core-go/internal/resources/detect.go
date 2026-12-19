@@ -1,6 +1,7 @@
 package resources
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Machine reports hard visible capacity, not currently free memory. Shared
@@ -28,7 +30,9 @@ func Detect() (Machine, error) {
 	case "linux":
 		return DetectLinux(os.ReadFile, float64(runtime.NumCPU()))
 	case "darwin":
-		raw, e := exec.Command("sysctl", "-n", "hw.memsize").Output()
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		raw, e := exec.CommandContext(ctx, "sysctl", "-n", "hw.memsize").Output()
 		if e != nil {
 			return Machine{}, fmt.Errorf("cannot read host memory")
 		}
@@ -37,7 +41,9 @@ func Detect() (Machine, error) {
 			return Machine{}, fmt.Errorf("invalid host memory")
 		}
 		cpu := float64(runtime.NumCPU())
-		swap, _ := exec.Command("sysctl", "-n", "vm.swapusage").Output()
+		swapCtx, swapCancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer swapCancel()
+		swap, _ := exec.CommandContext(swapCtx, "sysctl", "-n", "vm.swapusage").Output()
 		return Machine{HostMemory: Bytes(size), Memory: Bytes(size), Swap: swapBytes(string(swap)), HostCPUs: cpu, CPUs: cpu, Limits: []string{"host"}}, nil
 	default:
 		return Machine{}, fmt.Errorf("automatic resource detection is unsupported on %s; choose an explicit profile", runtime.GOOS)

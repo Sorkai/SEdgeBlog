@@ -1326,24 +1326,43 @@ onBeforeUnmount(() => {
       </h1>
     </div>
     <div class="actions">
-      <span class="save-state" role="status">{{
-        saving
-          ? '正在保存…'
-          : busy
-            ? '正在处理…'
-            : saveConflict
-              ? '保存已暂停：版本冲突'
-              : autoPaused
-                ? '自动保存已暂停'
-                : dirty
-                  ? ContentInputSchema.safeParse(content).success
-                    ? '等待自动保存'
-                    : '自动保存已暂停：待补全必填项'
-                  : record
-                    ? '已保存'
-                    : ''
-      }}</span
-      ><button
+      <span
+        class="save-state"
+        role="status"
+        :data-state="
+          saving
+            ? 'saving'
+            : busy
+              ? 'busy'
+              : saveConflict
+                ? 'conflict'
+                : autoPaused
+                  ? 'paused'
+                  : dirty
+                    ? ContentInputSchema.safeParse(content).success
+                      ? 'dirty'
+                      : 'incomplete'
+                    : record
+                      ? 'saved'
+                      : 'idle'
+        "
+        >{{
+          saving
+            ? '正在保存…'
+            : busy
+              ? '正在处理…'
+              : saveConflict
+                ? '保存已暂停：版本冲突'
+                : autoPaused
+                  ? '自动保存已暂停'
+                  : dirty
+                    ? ContentInputSchema.safeParse(content).success
+                      ? '等待自动保存'
+                      : '自动保存已暂停：待补全必填项'
+                    : record
+                      ? '已保存'
+                      : ''
+        }}</span><button
         @click="save(false)"
         :disabled="
           busy ||
@@ -1621,8 +1640,11 @@ onBeforeUnmount(() => {
           {{ showAssets ? '收起附件' : '插入音视频或附件' }}
         </button>
         <button type="button" @click="toggleMedia">
-          {{ showMedia ? '收起媒体' : '插入图片' }}</button
-        ><button type="button" @click="downloadDraft">下载正文</button
+          {{ showMedia ? '收起媒体' : '插入图片' }}</button><button
+          type="button"
+          @click="downloadDraft"
+        >
+          下载正文</button
         ><button
           v-if="kind === 'post' && permissions.manageSite"
           type="button"
@@ -1757,8 +1779,7 @@ onBeforeUnmount(() => {
                   : kind === 'moment'
                     ? '此刻想说'
                     : '正文'
-            }}</span
-            ><span class="muted"
+            }}</span><span class="muted"
               >{{ content.body.length.toLocaleString() }} 字符</span
             >
           </div>
@@ -1894,14 +1915,22 @@ onBeforeUnmount(() => {
       <div class="field-row">
         <label
           >对比起点<select v-model.number="compareFrom">
-            <option v-for="r in revisions" :key="r.revision" :value="r.revision">
+            <option
+              v-for="r in revisions"
+              :key="r.revision"
+              :value="r.revision"
+            >
               版本 {{ r.revision }}
             </option>
           </select></label
         ><label
           >对比终点<select v-model.number="compareTo">
             <option :value="0">当前编辑内容</option>
-            <option v-for="r in revisions" :key="r.revision" :value="r.revision">
+            <option
+              v-for="r in revisions"
+              :key="r.revision"
+              :value="r.revision"
+            >
               版本 {{ r.revision }}
             </option>
           </select></label

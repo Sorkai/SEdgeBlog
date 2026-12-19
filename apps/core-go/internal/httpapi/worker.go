@@ -3,13 +3,18 @@ package httpapi
 import (
 	"context"
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/background"
+	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/safego"
 	"time"
 )
 
 // Run rotates queue classes under a renewable shared business worker lease.
 func (a *App) Run(ctx context.Context) {
 	assetsDone := make(chan struct{})
-	go func() { defer close(assetsDone); a.Assets.Worker(ctx, nil) }()
+	go func() {
+		defer close(assetsDone)
+		defer safego.Recover("assets.worker", nil)
+		a.Assets.Worker(ctx, nil)
+	}()
 	defer func() { <-assetsDone }()
 	snapshotInterval := int64(900)
 	if a.options.SnapshotIntervalSeconds != nil {
@@ -61,6 +66,7 @@ func (a *App) Run(ctx context.Context) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	nextMaintenance := time.Now()
+	nextCheckpoint := time.Now().Add(5 * time.Minute)
 	for {
 		if ctx.Err() != nil {
 			return
@@ -68,9 +74,14 @@ func (a *App) Run(ctx context.Context) {
 		worked, e := false, error(nil)
 		if a.DB.Maintenance.Enter() {
 			worked, e = scheduler.Once(ctx)
-			if time.Now().After(nextMaintenance) {
+			now := time.Now()
+			if now.After(nextMaintenance) {
 				_ = a.Analytics.Maintain(ctx)
-				nextMaintenance = time.Now().Add(time.Minute)
+				nextMaintenance = now.Add(time.Minute)
+			}
+			if now.After(nextCheckpoint) {
+				_ = a.DB.Checkpoint(ctx)
+				nextCheckpoint = now.Add(5 * time.Minute)
 			}
 			a.DB.Maintenance.Leave()
 		}

@@ -353,6 +353,8 @@ func (a *App) Handler() http.Handler {
 				writeError(w, apierr.New(413, "TOO_LARGE", "请求内容过大"))
 				return
 			}
+			// Guard chunked/unknown-length bodies (ContentLength == -1) at the middleware layer.
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
 		}
 		a.mux.ServeHTTP(w, r)
 	})))

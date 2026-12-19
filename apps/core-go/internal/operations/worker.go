@@ -11,6 +11,7 @@ import (
 
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/database"
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/extensions"
+	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/safego"
 )
 
 func (s *Service) RunOne(ctx context.Context, owner string, external func() bool) (worked bool, err error) {
@@ -52,6 +53,7 @@ func (s *Service) RunOne(ctx context.Context, owner string, external func() bool
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
+		defer safego.Recover("operations.heartbeat", func(any) { cancelRun() })
 		timer := time.NewTicker(30 * time.Second)
 		defer timer.Stop()
 		for {

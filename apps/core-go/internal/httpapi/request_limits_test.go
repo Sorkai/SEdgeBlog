@@ -129,3 +129,55 @@ func TestSocketDeadlineSurvivesUnreadBodyDrainAndBusyResponse(t *testing.T) {
 		})
 	}
 }
+
+func TestLongTransferRoutesAreRecognized(t *testing.T) {
+	cases := []struct {
+		method, path string
+		want         bool
+	}{
+		{"GET", "/api/admin/backups/123e4567-e89b-12d3-a456-426614174000", true},
+		{"GET", "/api/admin/backups", false},
+		{"GET", "/api/admin/export", true},
+		{"POST", "/api/admin/themes/install", true},
+		{"POST", "/api/admin/media", true},
+		{"PUT", "/api/admin/assets/uploads/id-1/parts/0", true},
+		{"PUT", "/api/agent/v1/uploads/id-1/parts/0", true},
+		{"GET", "/api/admin/contents", false},
+		{"POST", "/api/admin/backups", false},
+	}
+	for _, tc := range cases {
+		r := httptest.NewRequest(tc.method, tc.path, nil)
+		if got := isLongTransferRoute(r); got != tc.want {
+			t.Fatalf("%s %s: got %v, want %v", tc.method, tc.path, got, tc.want)
+		}
+	}
+}
+
+func TestChunkedBodyExceedingMiddlewareLimitIsRejected(t *testing.T) {
+	app := limitsApp(t, Options{})
+	app.mux.HandleFunc("POST /api/test-limit", func(w http.ResponseWriter, r *http.Request) {
+		_, err := io.ReadAll(r.Body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+	pr, pw := io.Pipe()
+	go func() {
+		buf := make([]byte, 1<<20)
+		for range 17 {
+			if _, err := pw.Write(buf); err != nil {
+				return
+			}
+		}
+		_ = pw.Close()
+	}()
+	req := httptest.NewRequest("POST", "/api/test-limit", pr)
+	req.ContentLength = -1
+	rec := httptest.NewRecorder()
+	app.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("expected 413 for oversized chunked body, got %d: %s", rec.Code, rec.Body.String())
+	}
+}

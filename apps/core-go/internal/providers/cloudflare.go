@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/build"
+	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/safego"
 	"lukechampine.com/blake3"
 )
 
@@ -121,6 +122,9 @@ func (c *Client) uploadCFFile(ctx context.Context, jwt, directory string, file c
 	go func() {
 		var err error
 		defer func() { writer.CloseWithError(err); done <- err }()
+		defer safego.Recover("cloudflare.upload", func(any) {
+			err = failure("UPLOAD_FAILED", "静态资源上传未完成，未提交部署", false)
+		})
 		if _, err = io.WriteString(writer, "[{\"key\":"+string(prefix)+",\"value\":\""); err != nil {
 			return
 		}

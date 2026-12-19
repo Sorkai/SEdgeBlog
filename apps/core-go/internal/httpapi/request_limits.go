@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -40,12 +41,38 @@ func (a *App) recoverPanics(next http.Handler) http.Handler {
 	})
 }
 
+const longTransferTimeout = 15 * time.Minute
+
+func isLongTransferRoute(r *http.Request) bool {
+	p := r.URL.Path
+	switch r.Method {
+	case http.MethodGet:
+		if p == "/api/admin/export" {
+			return true
+		}
+		if rest, ok := strings.CutPrefix(p, "/api/admin/backups/"); ok && rest != "" && !strings.Contains(rest, "/") {
+			return true
+		}
+	case http.MethodPost:
+		return p == "/api/admin/themes/install" || p == "/api/admin/media"
+	case http.MethodPut:
+		return strings.Contains(p, "/parts/") && (strings.HasPrefix(p, "/api/admin/assets/uploads/") || strings.HasPrefix(p, "/api/agent/v1/uploads/"))
+	}
+	return false
+}
+
 // Bound admission without buffering responses or spawning uncancellable handlers.
 // Database and executor operations observe the request deadline; socket deadlines
-// also bound clients that stop reading or writing a streaming body.
+// also bound clients that stop reading or writing a streaming body. Long backup
+// downloads and archive/part uploads receive a wider deadline so slow links are
+// not cut off at the default API timeout.
 func (a *App) requestBounds(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), a.options.RequestTimeout)
+		timeout := a.options.RequestTimeout
+		if isLongTransferRoute(r) && timeout < longTransferTimeout {
+			timeout = longTransferTimeout
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), timeout)
 		defer cancel()
 		deadline, _ := ctx.Deadline()
 		control := http.NewResponseController(w)

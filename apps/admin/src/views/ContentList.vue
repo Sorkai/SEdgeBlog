@@ -2,11 +2,7 @@
 import { confirmAction } from '../confirmation';
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import type {
-  AdminContent,
-  ContentInput,
-  PluginState,
-} from '@sedge/contracts';
+import type { AdminContent, ContentInput, PluginState } from '@sedge/contracts';
 import { api, send, dateText, ApiFailure, session } from '../api';
 import { WritingBatchSchema } from '../../../../packages/contracts/src/writing';
 import ErrorMessage from '../components/ErrorMessage.vue';
@@ -121,9 +117,14 @@ async function load() {
       result.items.some((x) => x.id === id),
     );
   } catch (e) {
+    if (version !== loadId) return;
     error.value = e;
   } finally {
-    loading.value = false;
+    if (version === loadId) loading.value = false;
+  }
+  if (props.kind !== 'link') {
+    groupOptions.value = [];
+    return;
   }
   // 分组名称来自未筛选的列表，这样选择框不会只列出当前页的分组。
   try {
@@ -473,8 +474,7 @@ onMounted(load);
           <td>
             <RouterLink class="content-title" :to="`/${section}/${item.id}`">{{
               item.content.title
-            }}</RouterLink
-            ><small v-if="kind === 'link'"
+            }}</RouterLink><small v-if="kind === 'link'"
               >{{ item.content.features?.link?.group || '朋友' }} ·
               {{ item.content.features?.link?.url }}</small
             ><small v-else-if="kind === 'album'"
@@ -501,7 +501,9 @@ onMounted(load);
       >
         上一页
       </button>
-      <span aria-live="polite">第 {{ page }} / {{ totalPages }} 页，共 {{ total }} 项</span>
+      <span aria-live="polite"
+        >第 {{ page }} / {{ totalPages }} 页，共 {{ total }} 项</span
+      >
       <button
         :disabled="busy || loading || page >= totalPages"
         @click="((page += 1), load())"

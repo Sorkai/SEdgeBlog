@@ -71,6 +71,7 @@ const previewAccess = ref<{ url: string; expiresAt: string } | null>(null),
   accessUsed = ref(false),
   now = ref(Date.now());
 let stateRequest = 0,
+  stateInFlight = 0,
   previewRequest = 0,
   destroyed = false,
   refreshes = 0;
@@ -294,8 +295,10 @@ function invalidatePreview() {
   previewFresh.value = false;
 }
 async function refreshState(preserveDraft = true, silent = false) {
+  if (silent && stateInFlight > 0) return;
   if (!silent) loading.value = true;
   const request = ++stateRequest;
+  stateInFlight++;
   try {
     const result = await api<ThemeState>('/admin/themes');
     if (request !== stateRequest || destroyed) return;
@@ -305,6 +308,7 @@ async function refreshState(preserveDraft = true, silent = false) {
   } catch (e) {
     if (request === stateRequest && !destroyed) loadError.value = e;
   } finally {
+    stateInFlight--;
     if (!silent) loading.value = false;
   }
 }
@@ -865,8 +869,9 @@ onBeforeUnmount(() => {
               <button
                 :disabled="!dirty || !!busy || loading || !editingTheme.enabled"
               >
-                {{ busy === 'save' ? '正在保存…' : '保存外观配置' }}</button
-              ><button
+                {{
+                  busy === 'save' ? '正在保存…' : '保存外观配置'
+                }}</button><button
                 type="button"
                 class="primary"
                 :disabled="!canGenerate"
@@ -1108,8 +1113,7 @@ onBeforeUnmount(() => {
                   state.selectedDigest === theme.packageDigest
                     ? '配置当前选择'
                     : '选择并配置'
-                }}</button
-              ><button
+                }}</button><button
                 class="danger-text"
                 :disabled="
                   !!busy || theme.packageDigest === state.selectedDigest

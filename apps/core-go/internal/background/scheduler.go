@@ -4,6 +4,7 @@ package background
 import (
 	"context"
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/database"
+	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/safego"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -68,6 +69,10 @@ func (s *Scheduler) Once(ctx context.Context) (bool, error) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
+		defer safego.Recover("background.heartbeat", func(any) {
+			lost.Store(true)
+			cancel()
+		})
 		tick := time.NewTicker(10 * time.Second)
 		defer tick.Stop()
 		for {

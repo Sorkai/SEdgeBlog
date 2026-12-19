@@ -111,3 +111,27 @@ test('路径缺失时以独立的退出码失败，不静默通过', async () =>
   assert.equal(result.code, 2);
   assert.match(result.stderr, /路径不存在/);
 });
+
+test('set:html 中的 JSON.stringify 缺少 < 转义时被拦截', async () => {
+  const f = await theme(
+    [
+      '---',
+      'const structured = { name: "</script><script>alert(1)</script>" };',
+      '---',
+      '<script type="application/ld+json" set:html={JSON.stringify(structured)} />',
+      '<script type="application/ld+json" set:html={JSON.stringify(structured).replace(/</g, \'\\\\u003c\')} />',
+      "<script type=\"application/ld+json\" set:html={JSON.stringify(structured).replaceAll('<', '\\\\u003c')} />",
+      '',
+    ].join('\n'),
+  );
+  try {
+    const result = await scan(f.root);
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /Comments\.astro:4:\d+/);
+    assert.doesNotMatch(result.stderr, /Comments\.astro:5:/);
+    assert.doesNotMatch(result.stderr, /Comments\.astro:6:/);
+    assert.match(result.stderr, /脚本逃逸 XSS/);
+  } finally {
+    await f.close();
+  }
+});

@@ -12,7 +12,22 @@ interface Props {
 }
 
 const { items, siteUrl, label = '面包屑导航' } = Astro.props as Props;
-const crumbs = items.filter((item) => item && item.label);
+const safeHref = (href?: string): string | undefined => {
+  if (!href) return undefined;
+  const trimmed = href.trim();
+  if (!trimmed || trimmed.startsWith('//')) return undefined;
+  try {
+    const parsed = new URL(trimmed, 'http://sedge.invalid');
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+      ? trimmed
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
+const crumbs = items
+  .filter((item) => item && item.label)
+  .map((item) => ({ ...item, href: safeHref(item.href) }));
 const structured =
   siteUrl && crumbs.length > 1
     ? {
@@ -49,7 +64,10 @@ const structured =
   </nav>
 )}
 {structured && (
-  <script type="application/ld+json" set:html={JSON.stringify(structured)} />
+  <script
+    type="application/ld+json"
+    set:html={JSON.stringify(structured).replace(/</g, '\\u003c')}
+  />
 )}
 
 <style>
