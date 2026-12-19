@@ -67,6 +67,7 @@ func (a *App) Run(ctx context.Context) {
 	defer ticker.Stop()
 	nextMaintenance := time.Now()
 	nextCheckpoint := time.Now().Add(5 * time.Minute)
+	nextStateCleanup := time.Now().Add(5 * time.Minute)
 	for {
 		if ctx.Err() != nil {
 			return
@@ -82,6 +83,10 @@ func (a *App) Run(ctx context.Context) {
 			if now.After(nextCheckpoint) {
 				_ = a.DB.Checkpoint(ctx)
 				nextCheckpoint = now.Add(5 * time.Minute)
+			}
+			if now.After(nextStateCleanup) {
+				_ = a.cleanupExpiredState(ctx, now)
+				nextStateCleanup = now.Add(stateCleanupInterval)
 			}
 			a.DB.Maintenance.Leave()
 		}

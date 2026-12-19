@@ -138,9 +138,15 @@ func (s *Service) RegisterRoutes(register func(string, bool, func(*http.Request)
 		if e != nil || r.Header.Get("Origin") != u.Scheme+"://"+u.Host {
 			return nil, 0, apierr.New(403, "ORIGIN_DENIED", "采集来源不允许")
 		}
-		host, _, e := net.SplitHostPort(r.RemoteAddr)
-		if e != nil {
-			host = r.RemoteAddr
+		host := ""
+		if s.Options.ClientIP != nil {
+			host = s.Options.ClientIP(r)
+		} else {
+			var splitErr error
+			host, _, splitErr = net.SplitHostPort(r.RemoteAddr)
+			if splitErr != nil {
+				host = r.RemoteAddr
+			}
 		}
 		if e = s.limit(host); e != nil {
 			return nil, 0, e

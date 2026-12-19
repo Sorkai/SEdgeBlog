@@ -326,6 +326,14 @@ func (e *Engine) execute(ctx context.Context, run *updater.Run) {
 		e.rollback(ctx, run.ID, raw, oldImageRef, oldImageID, envBackupPath, "新版本健康检查未通过："+err.Error())
 		return
 	}
+	if health := e.healthVersion(ctx); !isSameStableVersion(health, run.To) {
+		actual := health
+		if actual == "" {
+			actual = "未知"
+		}
+		e.rollback(ctx, run.ID, raw, oldImageRef, oldImageID, envBackupPath, "新版本健康检查返回版本与目标不一致：期望 "+run.To+"，实际 "+actual)
+		return
+	}
 	e.mu.Lock()
 	if state, loadErr := e.Store.Load(); loadErr == nil {
 		if state.Run != nil && state.Run.ID == run.ID {
@@ -376,26 +384,23 @@ func (e *Engine) rollback(ctx context.Context, id string, raw []byte, oldImageRe
 		}
 	}
 	if err := atomicWrite(envPath(e.Options.ComposeDir), raw); err != nil {
-		e.clearRecovery(id)
 		e.finish(id, func(r *updater.Run) {
 			r.State = updater.StateFailed
-			r.Message = withBackupHint(reason+"；同时无法恢复旧 .env："+err.Error(), r.BackupPath)
+			r.Message = withRecoveryHint(reason+"；同时无法恢复旧 .env："+err.Error(), oldImageRef, oldImageID, envBackupPath, r.BackupPath)
 		})
 		return
 	}
 	if err := e.Docker.ComposeUp(rollbackCtx); err != nil {
-		e.clearRecovery(id)
 		e.finish(id, func(r *updater.Run) {
 			r.State = updater.StateFailed
-			r.Message = withBackupHint(reason+"；回滚启动失败："+err.Error(), r.BackupPath)
+			r.Message = withRecoveryHint(reason+"；回滚启动失败："+err.Error(), oldImageRef, oldImageID, envBackupPath, r.BackupPath)
 		})
 		return
 	}
 	if err := waitHealthy(rollbackCtx, e.Options.HealthURL, 90*time.Second); err != nil {
-		e.clearRecovery(id)
 		e.finish(id, func(r *updater.Run) {
 			r.State = updater.StateFailed
-			r.Message = withBackupHint(reason+"；回滚后核心仍未恢复健康："+err.Error(), r.BackupPath)
+			r.Message = withRecoveryHint(reason+"；回滚后核心仍未恢复健康："+err.Error(), oldImageRef, oldImageID, envBackupPath, r.BackupPath)
 		})
 		return
 	}
@@ -458,6 +463,23 @@ func isSameStableVersion(health, target string) bool {
 	}
 	normalized := "v" + strings.TrimPrefix(health, "v")
 	return updater.StableTag(normalized) && updater.CompareTags(normalized, target) == 0
+}
+
+func withRecoveryHint(message, oldImageRef, oldImageID, envBackupPath, backupPath string) string {
+	var details []string
+	if oldImageRef != "" {
+		details = append(details, "旧镜像="+oldImageRef)
+	}
+	if oldImageID != "" {
+		details = append(details, "旧镜像ID="+oldImageID)
+	}
+	if envBackupPath != "" {
+		details = append(details, "环境备份="+envBackupPath)
+	}
+	if len(details) > 0 {
+		message += "；保留恢复信息：" + strings.Join(details, "，")
+	}
+	return withBackupHint(message, backupPath)
 }
 
 func withBackupHint(message, backupPath string) string {

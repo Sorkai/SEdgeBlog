@@ -49,7 +49,7 @@ func TestRequestAdmissionDoesNotBufferStreamingResponses(t *testing.T) {
 	if _, e = io.ReadFull(res.Body, first); e != nil || string(first) != "first\n" {
 		t.Fatal(e, string(first))
 	}
-	busy, e := http.Get(server.URL + "/health")
+	busy, e := http.Get(server.URL + "/api/public/subjects/missing")
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -57,6 +57,15 @@ func TestRequestAdmissionDoesNotBufferStreamingResponses(t *testing.T) {
 	busy.Body.Close()
 	if busy.StatusCode != 503 || busy.Header.Get("Retry-After") != "1" || !strings.Contains(string(bytes), "SERVER_BUSY") {
 		t.Fatal(busy.StatusCode, string(bytes))
+	}
+	// /health must bypass public admission slots and remain 200.
+	health, e := http.Get(server.URL + "/health")
+	if e != nil {
+		t.Fatal(e)
+	}
+	health.Body.Close()
+	if health.StatusCode != 200 {
+		t.Fatalf("expected /health 200 while slots saturated, got %d", health.StatusCode)
 	}
 	close(release)
 	bytes, e = io.ReadAll(res.Body)
@@ -111,7 +120,7 @@ func TestSocketDeadlineSurvivesUnreadBodyDrainAndBusyResponse(t *testing.T) {
 			}
 			defer connection.Close()
 			connection.SetDeadline(time.Now().Add(time.Second))
-			if _, e = io.WriteString(connection, "GET /health HTTP/1.1\r\nHost: localhost\r\nContent-Length: 10\r\n\r\nx"); e != nil {
+			if _, e = io.WriteString(connection, "GET /api/public/subjects/missing HTTP/1.1\r\nHost: localhost\r\nContent-Length: 10\r\n\r\nx"); e != nil {
 				t.Fatal(e)
 			}
 			reply, e := http.ReadResponse(bufio.NewReader(connection), nil)
@@ -119,7 +128,7 @@ func TestSocketDeadlineSurvivesUnreadBodyDrainAndBusyResponse(t *testing.T) {
 				t.Fatal("handler returned but unread body drain outlived socket deadline", e)
 			}
 			defer reply.Body.Close()
-			expected := 200
+			expected := 404
 			if busy {
 				expected = 503
 			}
@@ -179,5 +188,55 @@ func TestChunkedBodyExceedingMiddlewareLimitIsRejected(t *testing.T) {
 	app.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("expected 413 for oversized chunked body, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestHealthBypassesMaintenanceGateAndInternalBackupBypassesPublicSlots(t *testing.T) {
+	app := limitsApp(t, Options{MaxRequests: 1, InternalToken: "test-internal-token"})
+	app.requestSlots <- struct{}{}
+	defer func() { <-app.requestSlots }()
+
+	// /internal/backup must bypass the saturated public slot pool (reaches auth check -> 401 instead of 503 SERVER_BUSY).
+	req := httptest.NewRequest(http.MethodPost, "/internal/backup", nil)
+	req.RemoteAddr = "127.0.0.1:4321"
+	rec := httptest.NewRecorder()
+	app.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected /internal/backup to bypass public slots and return 401, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// /health must still return 200 when maintenance gate is closed.
+	app.DB.Maintenance.Close()
+	defer app.DB.Maintenance.Open()
+	hrec := httptest.NewRecorder()
+	app.Handler().ServeHTTP(hrec, httptest.NewRequest(http.MethodGet, "/health", nil))
+	if hrec.Code != http.StatusOK {
+		t.Fatalf("expected /health 200 during maintenance, got %d: %s", hrec.Code, hrec.Body.String())
+	}
+}
+
+func TestViewLimiterRateAndDedup(t *testing.T) {
+	var l viewLimiter
+	now := time.Now()
+	for i := 0; i < viewRateMax; i++ {
+		if !l.allow("203.0.113.10", now) {
+			t.Fatalf("unexpected deny at request %d", i+1)
+		}
+	}
+	if l.allow("203.0.113.10", now) {
+		t.Fatal("expected request beyond viewRateMax to be denied")
+	}
+	if !l.allow("203.0.113.11", now) {
+		t.Fatal("separate IP must have its own bucket")
+	}
+	if l.hasSeen("sub-1", "actor-1", "2026-12-19") {
+		t.Fatal("unseen view reported as seen")
+	}
+	l.markSeen("sub-1", "actor-1", "2026-12-19")
+	if !l.hasSeen("sub-1", "actor-1", "2026-12-19") {
+		t.Fatal("marked view must be seen on same day")
+	}
+	if l.hasSeen("sub-1", "actor-1", "2026-12-20") {
+		t.Fatal("marked view must expire on next day")
 	}
 }

@@ -228,7 +228,7 @@ func snapshotDatabase(ctx context.Context, source *database.Store, destination s
 			// run: the loop degraded into unbounded 2ms polling. Progress is only
 			// observable through Remaining(), so stall detection uses that.
 			const stallLimit = 30 * time.Second
-			lastRemaining := backup.Remaining()
+			lastRemaining := -1
 			stalledSince := time.Now()
 			for {
 				if owns != nil && !owns() {
@@ -244,8 +244,7 @@ func snapshotDatabase(ctx context.Context, source *database.Store, destination s
 				if done {
 					return nil
 				}
-				if remaining := backup.Remaining(); remaining < lastRemaining {
-					lastRemaining = remaining
+				if remaining := backup.Remaining(); backupMadeProgress(&lastRemaining, remaining) {
 					stalledSince = time.Now()
 				} else if time.Since(stalledSince) > stallLimit {
 					return errors.New("backup stalled on a locked source database")
@@ -260,4 +259,15 @@ func snapshotDatabase(ctx context.Context, source *database.Store, destination s
 			}
 		})
 	})
+}
+
+// backupMadeProgress reports whether a SQLite backup step moved forward.
+// sqlite3_backup_remaining() returns 0 before the first Step(), so lastRemaining
+// starts at -1; otherwise multi-step backups (>128 pages) never reset the stall timer.
+func backupMadeProgress(lastRemaining *int, remaining int) bool {
+	if *lastRemaining < 0 || remaining < *lastRemaining {
+		*lastRemaining = remaining
+		return true
+	}
+	return false
 }

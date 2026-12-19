@@ -110,6 +110,12 @@ func load(maintenance bool) (Config, error) {
 		}
 		return resolveClientIP(r, true, getTrustedProxyCIDRs(os.Getenv("TRUSTED_PROXY_CIDRS")))
 	}
+	c.HTTP.RequestOrigin = func(r *http.Request) string {
+		if os.Getenv("TRUST_PROXY") != "1" {
+			return resolveRequestOrigin(r, false, nil)
+		}
+		return resolveRequestOrigin(r, true, getTrustedProxyCIDRs(os.Getenv("TRUSTED_PROXY_CIDRS")))
+	}
 	c.HTTP.Security = security.Options{Origins: origins, RPID: rpID, SecureCookies: production, PasswordConcurrency: 1, Keyring: LoadKeyring, ClientIP: c.HTTP.ClientIP, SMTPConfigured: os.Getenv("SEDGE_SMTP_HOST") != "" && os.Getenv("SEDGE_SMTP_FROM") != ""}
 
 	c.HTTP.Mail = notifications.Options{Host: os.Getenv("SEDGE_SMTP_HOST"), From: os.Getenv("SEDGE_SMTP_FROM"), Username: os.Getenv("SEDGE_SMTP_USER"), Password: os.Getenv("SEDGE_SMTP_PASSWORD"), Secure: os.Getenv("SEDGE_SMTP_SECURE") == "1" || os.Getenv("SEDGE_SMTP_SECURE") == "true"}

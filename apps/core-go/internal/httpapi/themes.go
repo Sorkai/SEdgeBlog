@@ -30,7 +30,10 @@ func themeInput(r *http.Request, name string) (content.Object, error) {
 	}
 	return contracts.ParseObject(name, raw)
 }
-func requestOrigin(r *http.Request) string {
+func (a *App) requestOrigin(r *http.Request) string {
+	if a.options.RequestOrigin != nil {
+		return a.options.RequestOrigin(r)
+	}
 	scheme := "http"
 	if r.TLS != nil {
 		scheme = "https"
@@ -58,7 +61,7 @@ func (a *App) themeMutation(r *http.Request, fn func(context.Context) (any, erro
 }
 func (a *App) registerThemes() {
 	a.route("GET /api/admin/themes", true, func(r *http.Request) (response, error) {
-		v, e := a.Themes.State(r.Context(), requestOrigin(r))
+		v, e := a.Themes.State(r.Context(), a.requestOrigin(r))
 		return response{Data: v}, e
 	})
 	a.route("POST /api/admin/themes/install", true, func(r *http.Request) (response, error) {
@@ -155,7 +158,7 @@ func (a *App) registerThemes() {
 		}
 		actor := security.FromContext(r.Context())
 		authorize := func(ctx context.Context) error { return a.themeGuard(ctx, actor) }
-		result, e := a.Themes.CreatePreviewAuthorized(r.Context(), input, requestOrigin(r), authorize)
+		result, e := a.Themes.CreatePreviewAuthorized(r.Context(), input, a.requestOrigin(r), authorize)
 		return response{Data: result, Status: 202}, e
 	})
 	a.route("GET /api/admin/theme-previews/{id}", true, func(r *http.Request) (response, error) {
@@ -164,7 +167,7 @@ func (a *App) registerThemes() {
 	})
 	a.route("POST /api/admin/theme-previews/{id}/access", true, func(r *http.Request) (response, error) {
 		return a.themeMutation(r, func(ctx context.Context) (any, error) {
-			return a.Themes.PreviewAccess(ctx, r.PathValue("id"), requestOrigin(r))
+			return a.Themes.PreviewAccess(ctx, r.PathValue("id"), a.requestOrigin(r))
 		})
 	})
 	a.route("POST /api/admin/theme-previews/{id}/publish", true, a.publishThemePreview)

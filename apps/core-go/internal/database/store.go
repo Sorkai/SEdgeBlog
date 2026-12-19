@@ -182,6 +182,7 @@ func Open(path string, options Options) (*Store, error) {
 		return nil, err
 	}
 	q.Set("_query_only", "true")
+	q.Set("_txlock", "deferred")
 	u.RawQuery = q.Encode()
 	r, err := sql.Open("sqlite3", u.String())
 	if err != nil {
@@ -395,6 +396,27 @@ func (s *Store) Tx(ctx context.Context, fn func(context.Context) error) (err err
 		return err
 	}
 	return tx.Commit()
+}
+
+// ReadTx executes fn inside a consistent read-only SQLite WAL snapshot without
+// acquiring the single-writer gate.
+func (s *Store) ReadTx(ctx context.Context, fn func(context.Context) error) error {
+	if st, ok := ctx.Value(txKey{}).(*txState); ok {
+		if st.store != s {
+			return errors.New("cross-database nested transaction")
+		}
+		return fn(ctx)
+	}
+	db := s.Read
+	if db == nil {
+		db = s.Write
+	}
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	return fn(context.WithValue(ctx, txKey{}, &txState{s, tx}))
 }
 
 func (s *Store) Exec(ctx context.Context, q string, args ...any) (sql.Result, error) {

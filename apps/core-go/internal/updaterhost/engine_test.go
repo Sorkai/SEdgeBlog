@@ -239,6 +239,85 @@ func TestEngineRollbackFailureIncludesBackupPathAndRejectsDevVersion(t *testing.
 	if !strings.Contains(status.Run.Message, "/data/backups/pre-update.sqlite") {
 		t.Fatalf("failed rollback message missing backup path: %q", status.Run.Message)
 	}
+	saved, err := store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Recovery == nil || saved.Recovery.OldImageRef != "repo/core:v1.0.0" || saved.Recovery.EnvBackupPath != envBackup {
+		t.Fatalf("failed rollback must preserve Recovery metadata, got %+v", saved.Recovery)
+	}
+	if !strings.Contains(status.Run.Message, "repo/core:v1.0.0") || !strings.Contains(status.Run.Message, envBackup) {
+		t.Fatalf("failed rollback message missing recovery details: %q", status.Run.Message)
+	}
+}
+
+func TestEngineExecuteRollsBackOnHealthyVersionMismatch(t *testing.T) {
+	stateDir := t.TempDir()
+	composeDir := t.TempDir()
+	binDir := t.TempDir()
+	envFile := filepath.Join(composeDir, ".env")
+	if err := os.WriteFile(envFile, []byte("SEDGE_CORE_IMAGE=repo/core:v1.0.0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Stub docker CLI so Pull and ComposeUp succeed while the running container
+	// stays on v1.0.0.
+	stub := filepath.Join(binDir, "docker")
+	if err := os.WriteFile(stub, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	tokenFile := filepath.Join(stateDir, "core-token")
+	if err := os.WriteFile(tokenFile, []byte(strings.Repeat("a", 64)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	coreSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/internal/backup":
+			_, _ = w.Write([]byte(`{"data":{"path":"/data/backups/pre.sqlite","sha256":"` + strings.Repeat("b", 64) + `","size":1024}}`))
+		case "/health":
+			_, _ = w.Write([]byte(`{"status":"ok","version":"v1.0.0"}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer coreSrv.Close()
+
+	eng, err := NewEngine(Options{
+		StateDir:       stateDir,
+		ComposeDir:     composeDir,
+		ComposeFile:    "docker-compose.yml",
+		ComposeProject: "sedgeblog-go",
+		Repository:     "repo/core",
+		CoreURL:        coreSrv.URL,
+		CoreTokenFile:  tokenFile,
+		HealthURL:      coreSrv.URL + "/health",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := eng.Apply(context.Background(), "v1.2.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng.Wait()
+	got, err := eng.Run(context.Background(), run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != updater.StateRolledBack {
+		t.Fatalf("expected rollback on version mismatch, got %+v", got)
+	}
+	if !strings.Contains(got.Message, "版本与目标不一致") {
+		t.Fatalf("expected version mismatch reason, got %q", got.Message)
+	}
+	envAfter, err := os.ReadFile(envFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(envAfter) != "SEDGE_CORE_IMAGE=repo/core:v1.0.0\n" {
+		t.Fatalf("expected .env restored after rollback, got %q", string(envAfter))
+	}
 }
 
 // A socket peer must not be able to reinstall an older published tag: the

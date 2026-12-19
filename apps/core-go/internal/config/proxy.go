@@ -132,3 +132,24 @@ func resolveClientIP(r *http.Request, trustProxy bool, trustedProxies []*net.IPN
 	}
 	return "unknown"
 }
+
+// resolveRequestOrigin derives the externally visible origin (scheme://host)
+// without trusting X-Forwarded-Proto from untrusted direct peers.
+func resolveRequestOrigin(r *http.Request, trustProxy bool, trustedProxies []*net.IPNet) string {
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	if trustProxy {
+		peerIP := net.ParseIP(peerIPFromRemoteAddr(r.RemoteAddr))
+		if peerIP != nil && ipInCIDRs(peerIP, trustedProxies) {
+			if raw := r.Header.Get("X-Forwarded-Proto"); strings.TrimSpace(raw) != "" {
+				candidate := strings.ToLower(strings.TrimSpace(strings.Split(raw, ",")[0]))
+				if candidate == "http" || candidate == "https" {
+					scheme = candidate
+				}
+			}
+		}
+	}
+	return scheme + "://" + r.Host
+}

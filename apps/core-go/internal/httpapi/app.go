@@ -56,6 +56,7 @@ type Options struct {
 	AllowedOrigins                                           []string
 	PreviewOrigin                                            string
 	ClientIP                                                 func(*http.Request) string
+	RequestOrigin                                            func(*http.Request) string
 	Targets                                                  []string
 	Mail                                                     notifications.Options
 	Extensions                                               extensions.Options
@@ -73,6 +74,7 @@ type App struct {
 	Candidates         *publishing.CandidateService
 	requestSlots       chan struct{}
 	metrics            requestMetrics
+	viewGuard          viewLimiter
 	Capacity           *capacity.Service
 	ReleaseWorker      *releaseworker.Service
 	SearchPush         *searchsubmit.Service
@@ -124,7 +126,7 @@ func New(db *database.Store, options Options) (*App, error) {
 	mux.Handle("/", a.router)
 	a.Interactions = &interactions.Service{DB: db, Content: a.Content}
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, map[string]string{"status": "ok", "version": a.options.Updates.Version})
+		a.writeHealth(w)
 	})
 	a.registerContent()
 	a.registerPreview()
@@ -141,10 +143,16 @@ func New(db *database.Store, options Options) (*App, error) {
 	return a, nil
 }
 
+func (a *App) writeHealth(w http.ResponseWriter) {
+	writeJSON(w, 200, map[string]string{"status": "ok", "version": a.options.Updates.Version})
+}
+
 func (a *App) registerExtensions() {
-	a.Analytics = &analytics.Service{DB: a.DB, Security: a.Security, Content: a.Content}
+	a.Analytics = &analytics.Service{DB: a.DB, Security: a.Security, Content: a.Content, Options: analytics.Options{ClientIP: a.options.ClientIP}}
 	a.Notifications = &notifications.Service{DB: a.DB, Security: a.Security, Content: a.Content, Options: a.options.Mail}
-	a.Extensions = &extensions.Service{DB: a.DB, Security: a.Security, Content: a.Content, Analytics: a.Analytics, Mailer: a.Notifications, Options: a.options.Extensions}
+	extOpts := a.options.Extensions
+	extOpts.ClientIP = a.options.ClientIP
+	a.Extensions = &extensions.Service{DB: a.DB, Security: a.Security, Content: a.Content, Analytics: a.Analytics, Mailer: a.Notifications, Options: extOpts}
 	register := func(pattern string, admin bool, h func(*http.Request) (any, int, error)) {
 		a.route(pattern, admin, func(r *http.Request) (response, error) {
 			data, status, err := h(r)
@@ -309,53 +317,67 @@ func (a *App) invalidateAllowedOrigins() {
 }
 
 func (a *App) Handler() http.Handler {
-	return a.recoverPanics(a.requestBounds(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !a.DB.Maintenance.Enter() {
-			w.Header().Set("Retry-After", "60")
-			writeError(w, apierr.New(503, "UPDATE_MAINTENANCE", "站点正在维护，请稍后重试"))
+	return a.recoverPanics(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Liveness checks must stay responsive when public request slots are
+		// saturated or the maintenance gate is closed during updates.
+		if (r.Method == http.MethodGet || r.Method == http.MethodHead) && r.URL.Path == "/health" {
+			ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+			defer cancel()
+			deadline, _ := ctx.Deadline()
+			control := http.NewResponseController(w)
+			_ = control.SetReadDeadline(deadline)
+			_ = control.SetWriteDeadline(deadline.Add(time.Second))
+			a.writeHealth(w)
 			return
 		}
-		defer a.DB.Maintenance.Leave()
-		if a.serveThemePreview(w, r) {
-			return
-		}
-		if strings.HasPrefix(r.URL.Path, "/api/") {
-			w.Header().Set("Cache-Control", "no-store")
-			w.Header().Set("X-Content-Type-Options", "nosniff")
-			allowed := a.allowedOrigins(r.Context())
-			origin := r.Header.Get("Origin")
-			if allowed[origin] {
-				w.Header().Set("Access-Control-Allow-Origin", origin)
-				w.Header().Set("Access-Control-Allow-Credentials", "true")
-				w.Header().Set("Vary", "Origin")
-			}
-			if r.Method == "OPTIONS" {
-				w.Header().Set("Access-Control-Allow-Headers", "Content-Type,X-CSRF-Token,X-Visitor-Token,X-Part-SHA256")
-				w.Header().Set("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS")
-				w.Header().Set("Access-Control-Max-Age", "600")
-				w.WriteHeader(204)
+		a.requestBounds(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !a.DB.Maintenance.Enter() {
+				w.Header().Set("Retry-After", "60")
+				writeError(w, apierr.New(503, "UPDATE_MAINTENANCE", "站点正在维护，请稍后重试"))
 				return
 			}
-			if r.Method != "GET" && r.Method != "HEAD" && strings.EqualFold(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")), "cross-site") {
-				writeError(w, apierr.New(403, "ORIGIN_DENIED", "当前来源不允许此操作"))
+			defer a.DB.Maintenance.Leave()
+			if a.serveThemePreview(w, r) {
 				return
 			}
-			sameOriginSubscription := strings.HasPrefix(r.URL.Path, "/api/public/subscriptions/") && origin == requestOrigin(r)
-			if r.Method != "GET" && origin != "" && (a.Themes.IsPreviewOrigin(origin) || (!allowed[origin] && !sameOriginSubscription)) {
-				writeError(w, apierr.New(403, "ORIGIN_DENIED", "当前来源不允许此操作"))
-				return
+			if strings.HasPrefix(r.URL.Path, "/api/") {
+				w.Header().Set("Cache-Control", "no-store")
+				w.Header().Set("X-Content-Type-Options", "nosniff")
+				allowed := a.allowedOrigins(r.Context())
+				origin := r.Header.Get("Origin")
+				if allowed[origin] {
+					w.Header().Set("Access-Control-Allow-Origin", origin)
+					w.Header().Set("Access-Control-Allow-Credentials", "true")
+					w.Header().Set("Vary", "Origin")
+				}
+				if r.Method == "OPTIONS" {
+					w.Header().Set("Access-Control-Allow-Headers", "Content-Type,X-CSRF-Token,X-Visitor-Token,X-Part-SHA256")
+					w.Header().Set("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS")
+					w.Header().Set("Access-Control-Max-Age", "600")
+					w.WriteHeader(204)
+					return
+				}
+				if r.Method != "GET" && r.Method != "HEAD" && strings.EqualFold(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")), "cross-site") {
+					writeError(w, apierr.New(403, "ORIGIN_DENIED", "当前来源不允许此操作"))
+					return
+				}
+				sameOriginSubscription := strings.HasPrefix(r.URL.Path, "/api/public/subscriptions/") && origin == a.requestOrigin(r)
+				if r.Method != "GET" && origin != "" && (a.Themes.IsPreviewOrigin(origin) || (!allowed[origin] && !sameOriginSubscription)) {
+					writeError(w, apierr.New(403, "ORIGIN_DENIED", "当前来源不允许此操作"))
+					return
+				}
+				limit := int64(16 << 20)
+				if r.Method == "POST" && r.URL.Path == "/api/admin/themes/install" {
+					limit = (24 << 20) + (64 << 10)
+				}
+				if r.ContentLength > limit {
+					writeError(w, apierr.New(413, "TOO_LARGE", "请求内容过大"))
+					return
+				}
+				// Guard chunked/unknown-length bodies (ContentLength == -1) at the middleware layer.
+				r.Body = http.MaxBytesReader(w, r.Body, limit)
 			}
-			limit := int64(16 << 20)
-			if r.Method == "POST" && r.URL.Path == "/api/admin/themes/install" {
-				limit = (24 << 20) + (64 << 10)
-			}
-			if r.ContentLength > limit {
-				writeError(w, apierr.New(413, "TOO_LARGE", "请求内容过大"))
-				return
-			}
-			// Guard chunked/unknown-length bodies (ContentLength == -1) at the middleware layer.
-			r.Body = http.MaxBytesReader(w, r.Body, limit)
-		}
-		a.mux.ServeHTTP(w, r)
-	})))
+			a.mux.ServeHTTP(w, r)
+		})).ServeHTTP(w, r)
+	}))
 }

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
@@ -31,7 +32,9 @@ type Service struct {
 	limiter  map[string]rate
 	salt     string
 }
-type Options struct{}
+type Options struct {
+	ClientIP func(*http.Request) string
+}
 type rate struct {
 	at    time.Time
 	count int

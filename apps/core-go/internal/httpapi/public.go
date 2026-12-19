@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/apierr"
@@ -11,6 +12,78 @@ import (
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/cryptox"
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/database"
 )
+
+const (
+	viewRateWindow = time.Minute
+	viewRateMax    = 120
+	viewCacheMax   = 10000
+)
+
+type viewRateEntry struct {
+	at    time.Time
+	count int
+}
+
+type viewLimiter struct {
+	mu    sync.Mutex
+	rates map[string]viewRateEntry
+	seen  map[string]string
+}
+
+func (l *viewLimiter) allow(key string, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.rates == nil {
+		l.rates = make(map[string]viewRateEntry)
+	}
+	entry, ok := l.rates[key]
+	if ok && now.Sub(entry.at) < viewRateWindow {
+		if entry.count >= viewRateMax {
+			return false
+		}
+		entry.count++
+		l.rates[key] = entry
+		return true
+	}
+	if len(l.rates) >= viewCacheMax {
+		for k, v := range l.rates {
+			if now.Sub(v.at) >= viewRateWindow {
+				delete(l.rates, k)
+			}
+		}
+		if len(l.rates) >= viewCacheMax {
+			return false
+		}
+	}
+	l.rates[key] = viewRateEntry{at: now, count: 1}
+	return true
+}
+
+func (l *viewLimiter) hasSeen(subjectID, actor, day string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.seen[subjectID+"\x00"+actor] == day
+}
+
+func (l *viewLimiter) markSeen(subjectID, actor, day string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.seen == nil {
+		l.seen = make(map[string]string)
+	}
+	key := subjectID + "\x00" + actor
+	if _, exists := l.seen[key]; !exists && len(l.seen) >= viewCacheMax {
+		for k, d := range l.seen {
+			if d != day {
+				delete(l.seen, k)
+			}
+		}
+		if len(l.seen) >= viewCacheMax {
+			return
+		}
+	}
+	l.seen[key] = day
+}
 
 func (a *App) ip(r *http.Request) string {
 	if a.options.ClientIP != nil {
@@ -120,6 +193,9 @@ func (a *App) registerPublic() {
 		return response{Data: data}, e
 	})
 	a.route("POST /api/public/subjects/{id}/view", false, func(r *http.Request) (response, error) {
+		if !a.viewGuard.allow(a.ip(r), time.Now()) {
+			return response{}, apierr.New(429, "RATE_LIMIT", "操作过于频繁，请稍后再试")
+		}
 		id := r.PathValue("id")
 		if _, e := a.Content.PublicSubject(r.Context(), id); e != nil {
 			return response{}, e
@@ -128,22 +204,26 @@ func (a *App) registerPublic() {
 		if e != nil {
 			return response{}, e
 		}
-		e = a.DB.Tx(r.Context(), func(ctx context.Context) error {
-			changed, e := a.DB.Exec(ctx, "INSERT OR IGNORE INTO views VALUES(?,?,?)", id, actor, database.Now()[:10])
-			if e != nil {
+		day := database.Now()[:10]
+		if !a.viewGuard.hasSeen(id, actor, day) {
+			e = a.DB.Tx(r.Context(), func(ctx context.Context) error {
+				changed, e := a.DB.Exec(ctx, "INSERT OR IGNORE INTO views VALUES(?,?,?)", id, actor, day)
+				if e != nil {
+					return e
+				}
+				n, e := changed.RowsAffected()
+				if e != nil {
+					return e
+				}
+				if n > 0 {
+					_, e = a.DB.Exec(ctx, "INSERT OR IGNORE INTO snapshot_dirty VALUES(1,?)", time.Now().UnixMilli())
+				}
 				return e
-			}
-			n, e := changed.RowsAffected()
+			})
 			if e != nil {
-				return e
+				return response{}, e
 			}
-			if n > 0 {
-				_, e = a.DB.Exec(ctx, "INSERT OR IGNORE INTO snapshot_dirty VALUES(1,?)", time.Now().UnixMilli())
-			}
-			return e
-		})
-		if e != nil {
-			return response{}, e
+			a.viewGuard.markSeen(id, actor, day)
 		}
 		snapshot, e := a.Content.Snapshot(r.Context(), id)
 		if e != nil {

@@ -3,6 +3,7 @@ package extensions
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/mail"
 	"net/url"
 	"strconv"
@@ -20,6 +21,7 @@ import (
 type Options struct {
 	AIAPIKey string
 	Request  Requester
+	ClientIP func(*http.Request) string
 }
 type Service struct {
 	DB        *database.Store

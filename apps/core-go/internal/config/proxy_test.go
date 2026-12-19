@@ -40,3 +40,44 @@ func TestResolveClientIPFailClosedAndPreventsSpoofing(t *testing.T) {
 		t.Fatalf("expected direct peer 127.0.0.1 when trustProxy=false, got %q", got)
 	}
 }
+
+func TestResolveRequestOriginFailClosed(t *testing.T) {
+	trusted := parseTrustedProxyCIDRs("")
+
+	// Trusted proxy setting X-Forwarded-Proto: https.
+	req := httptest.NewRequest(http.MethodPost, "http://blog.example/api/public/subscriptions/confirm", nil)
+	req.RemoteAddr = "172.18.0.2:12345"
+	req.Header.Set("X-Forwarded-Proto", "https")
+	if got := resolveRequestOrigin(req, true, trusted); got != "https://blog.example" {
+		t.Fatalf("expected https origin from trusted proxy, got %q", got)
+	}
+
+	// Untrusted direct peer must NOT spoof X-Forwarded-Proto.
+	untrusted := httptest.NewRequest(http.MethodPost, "http://blog.example/api/public/subscriptions/confirm", nil)
+	untrusted.RemoteAddr = "203.0.113.5:5555"
+	untrusted.Header.Set("X-Forwarded-Proto", "https")
+	if got := resolveRequestOrigin(untrusted, true, trusted); got != "http://blog.example" {
+		t.Fatalf("untrusted peer must not spoof scheme, got %q", got)
+	}
+
+	// Invalid scheme value is ignored.
+	bad := httptest.NewRequest(http.MethodPost, "http://blog.example/api/public/subscriptions/confirm", nil)
+	bad.RemoteAddr = "127.0.0.1:4321"
+	bad.Header.Set("X-Forwarded-Proto", "javascript")
+	if got := resolveRequestOrigin(bad, true, trusted); got != "http://blog.example" {
+		t.Fatalf("invalid X-Forwarded-Proto must be ignored, got %q", got)
+	}
+
+	// Multi-hop header takes the leftmost valid client-facing scheme.
+	multi := httptest.NewRequest(http.MethodPost, "http://blog.example/api/public/subscriptions/confirm", nil)
+	multi.RemoteAddr = "127.0.0.1:4321"
+	multi.Header.Set("X-Forwarded-Proto", "https, http")
+	if got := resolveRequestOrigin(multi, true, trusted); got != "https://blog.example" {
+		t.Fatalf("expected leftmost https scheme from multi-hop XFP, got %q", got)
+	}
+
+	// Disabled TRUST_PROXY ignores X-Forwarded-Proto even from loopback.
+	if got := resolveRequestOrigin(req, false, trusted); got != "http://blog.example" {
+		t.Fatalf("expected http when trustProxy=false, got %q", got)
+	}
+}

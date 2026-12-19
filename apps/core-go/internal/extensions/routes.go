@@ -28,7 +28,10 @@ func readInput(r *http.Request) (any, error) {
 	}
 	return contracts.DecodeJSON(raw)
 }
-func clientIP(r *http.Request) string {
+func (s *Service) clientIP(r *http.Request) string {
+	if s.Options.ClientIP != nil {
+		return s.Options.ClientIP(r)
+	}
 	host, _, e := net.SplitHostPort(r.RemoteAddr)
 	if e != nil {
 		return r.RemoteAddr
@@ -129,7 +132,7 @@ func (s *Service) RegisterRoutes(register func(string, bool, func(*http.Request)
 	})
 	add("GET /api/admin/subscribers", func(r *http.Request) (any, int, error) { out, e := s.ListSubscribers(r.Context()); return out, 200, e })
 	register("POST /api/public/subscriptions", false, func(r *http.Request) (any, int, error) {
-		if e := s.rate(r.Context(), "subscribe-ip:"+digest(clientIP(r)), 20, 3600); e != nil {
+		if e := s.rate(r.Context(), "subscribe-ip:"+digest(s.clientIP(r)), 20, 3600); e != nil {
 			return nil, 0, e
 		}
 		raw, e := readInput(r)
@@ -184,7 +187,7 @@ func (s *Service) RegisterDocuments(mux *http.ServeMux) {
 		mux.HandleFunc("POST "+path, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Referrer-Policy", "no-referrer")
 			w.Header().Set("Cache-Control", "no-store")
-			if e := s.rate(r.Context(), "subscription-token:"+digest(clientIP(r)), 60, 3600); e != nil {
+			if e := s.rate(r.Context(), "subscription-token:"+digest(s.clientIP(r)), 60, 3600); e != nil {
 				documentError(w, e)
 				return
 			}

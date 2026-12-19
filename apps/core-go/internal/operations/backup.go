@@ -157,7 +157,7 @@ func (s *Service) RestoreDatabase(ctx context.Context, source, destination, asse
 }
 
 func (s *Service) ExportData(ctx context.Context) (result map[string]any, err error) {
-	err = s.DB.Tx(ctx, func(ctx context.Context) error {
+	err = s.DB.ReadTx(ctx, func(ctx context.Context) error {
 		result = map[string]any{"schemaVersion": 1, "exportedAt": database.Now()}
 		settings, e := s.DB.One(ctx, "SELECT value FROM settings WHERE id=1")
 		if e != nil {

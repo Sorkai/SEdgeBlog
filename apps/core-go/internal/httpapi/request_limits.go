@@ -66,6 +66,10 @@ func isLongTransferRoute(r *http.Request) bool {
 // also bound clients that stop reading or writing a streaming body. Long backup
 // downloads and archive/part uploads receive a wider deadline so slow links are
 // not cut off at the default API timeout.
+func bypassesPublicRequestSlots(r *http.Request) bool {
+	return r.Method == http.MethodPost && r.URL.Path == "/internal/backup"
+}
+
 func (a *App) requestBounds(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		timeout := a.options.RequestTimeout
@@ -79,16 +83,24 @@ func (a *App) requestBounds(next http.Handler) http.Handler {
 		_ = control.SetReadDeadline(deadline)
 		_ = control.SetWriteDeadline(deadline.Add(time.Second))
 		a.metrics.total.Add(1)
-		select {
-		case a.requestSlots <- struct{}{}:
-		default:
-			a.metrics.rejected.Add(1)
-			w.Header().Set("Retry-After", "1")
-			writeError(w, apierr.New(503, "SERVER_BUSY", "服务器正在处理其他请求，请稍后重试"))
-			return
+		bypass := bypassesPublicRequestSlots(r)
+		if !bypass {
+			select {
+			case a.requestSlots <- struct{}{}:
+			default:
+				a.metrics.rejected.Add(1)
+				w.Header().Set("Retry-After", "1")
+				writeError(w, apierr.New(503, "SERVER_BUSY", "服务器正在处理其他请求，请稍后重试"))
+				return
+			}
 		}
 		a.metrics.active.Add(1)
-		defer func() { <-a.requestSlots; a.metrics.active.Add(-1) }()
+		defer func() {
+			if !bypass {
+				<-a.requestSlots
+			}
+			a.metrics.active.Add(-1)
+		}()
 
 		defer func() {
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
