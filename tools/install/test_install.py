@@ -38,6 +38,7 @@ class InstallerTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(install.InstallError):
                 install.checked_origin(value)
         self.assertEqual(install.checked_origin('http://localhost:3000'), 'http://localhost:3000')
+        self.assertEqual(install.checked_origin('http://[::1]:3000'), 'http://[::1]:3000')
         self.assertEqual(install.checked_origin('https://admin.example'), 'https://admin.example')
         for value in ('/', '/opt', '/opt/../etc', '/opt/my site', '/opt/$(cmd)', 'relative'):
             with self.subTest(value=value), self.assertRaises(install.InstallError):
@@ -91,6 +92,7 @@ class InstallerTests(unittest.TestCase):
                 env = (root / 'compose/.env').read_text()
                 self.assertIn('SEDGE_CORE_IMAGE=registry/core:v1.2.3', env)
                 self.assertIn('SEDGE_DOCKER_GID=999', env)
+                self.assertIn('SEDGE_NODE_MAX_OLD_SPACE_MB=384', env)
                 keyring = json.loads((root / 'config/security-keyring.json').read_text())
                 self.assertEqual(len(__import__('base64').b64decode(keyring['keys'][keyring['active']])), 32)
                 # A second apply must not rewrite or mutate anything.
@@ -136,6 +138,7 @@ class InstallerTests(unittest.TestCase):
             self.assertIn('SEDGE_IMAGE_REPO=registry:5000/sedge-core', env_text)
             self.assertIn('SEDGE_CORE_MEMORY=1024m', env_text)
             self.assertIn('SEDGE_GO_MAXPROCS=2', env_text)
+            self.assertIn('SEDGE_NODE_MAX_OLD_SPACE_MB=512', env_text)
 
             # Simulate updater mutating .env and admin writing targets.json; rerun preserves them.
             mutated_env = env_text.replace(':v1.2.3@sha256:abcdef01', ':v1.2.4')

@@ -80,6 +80,16 @@ if [ -f "$env_file" ]; then
   if grep -q '^SEDGE_CORE_IMAGE=.*:latest$' "$env_file"; then
     warn "SEDGE_CORE_IMAGE 指向 latest；在线更新只认 vX.Y.Z，建议钉稳定版本"
   fi
+  if [ -f "$compose_dir/docker-compose.yml" ]; then
+    cf_owner="$(stat -c '%u' "$compose_dir/docker-compose.yml")"
+    if [ "$cf_owner" = '1000' ] || [ -n "$(find "$compose_dir/docker-compose.yml" -perm -004 2>/dev/null)" ]; then
+      ok "$compose_dir/docker-compose.yml 对 updater（uid 1000）可读"
+    else
+      bad "$compose_dir/docker-compose.yml 属于 uid $cf_owner 且不可被 uid 1000 读取；在线更新与回滚会失败"
+    fi
+  else
+    bad "$compose_dir/docker-compose.yml 不存在"
+  fi
   # 边车改的是 .env 里的 SEDGE_CORE_IMAGE 一行；属主不对时在线更新必定失败。
   env_owner="$(stat -c '%u' "$env_file")"
   if [ "$env_owner" = '1000' ]; then
@@ -128,6 +138,24 @@ if [ -n "$updater" ]; then
   ok "updater 容器运行中：${updater:0:12}"
   rss="$(docker stats --no-stream --format '{{.MemUsage}}' "$updater" | awk '{print $1}')"
   echo "         updater 常驻内存 $rss（限制 192 MiB）"
+  upd_uid="$(docker exec "$updater" id -u 2>/dev/null || true)"
+  if [ "$upd_uid" = '1000' ]; then
+    ok "updater 以非 root uid 1000 运行"
+  else
+    bad "updater 运行 uid 为 ${upd_uid:-unknown}，应为 1000"
+  fi
+  upd_ro="$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$updater" 2>/dev/null || true)"
+  if [ "$upd_ro" = 'true' ]; then
+    ok "updater 根文件系统只读"
+  else
+    bad "updater 未开启只读根文件系统（ReadonlyRootfs=$upd_ro）"
+  fi
+  upd_cap="$(docker inspect --format '{{json .HostConfig.CapDrop}}' "$updater" 2>/dev/null || true)"
+  if grep -q '"ALL"' <<< "$upd_cap"; then
+    ok "updater 已丢弃全部 Linux capabilities"
+  else
+    bad "updater 未配置 cap_drop: ALL（$upd_cap）"
+  fi
   if [ -S /var/run/docker.sock ] && [ -f "$env_file" ]; then
     live_gid="$(stat -c '%g' /var/run/docker.sock)"
     env_gid="$(sed -n 's/^SEDGE_DOCKER_GID=//p' "$env_file" | head -n 1)"
@@ -202,6 +230,12 @@ else
 fi
 if [ -f "$config/security-keyring.json" ]; then
   ok "security-keyring.json 存在"
+  kr_owner="$(stat -c '%u' "$config/security-keyring.json")"
+  if [ "$kr_owner" = '1000' ]; then
+    ok "security-keyring.json 属于 uid 1000"
+  else
+    bad "security-keyring.json 属于 uid $kr_owner，应为 1000"
+  fi
 else
   bad "security-keyring.json 缺失；两步验证不可用"
 fi

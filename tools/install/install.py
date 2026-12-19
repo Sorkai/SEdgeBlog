@@ -20,14 +20,15 @@ import secrets
 import shutil
 import subprocess
 import sys
+from urllib.parse import urlsplit
 
 FORMAT = 1
 PROFILES = ('compact', 'standard', 'balanced', 'throughput')
 PRESETS = {
-    'compact': {'hostGiB': 2, 'memory': '768MiB', 'cpu': 1, 'go': '160MiB', 'requests': 64, 'readers': 2},
-    'standard': {'hostGiB': 4, 'memory': '1024MiB', 'cpu': 2, 'go': '256MiB', 'requests': 128, 'readers': 4},
-    'balanced': {'hostGiB': 8, 'memory': '1536MiB', 'cpu': 2, 'go': '384MiB', 'requests': 256, 'readers': 8},
-    'throughput': {'hostGiB': 16, 'memory': '2048MiB', 'cpu': 4, 'go': '512MiB', 'requests': 512, 'readers': 12},
+    'compact': {'hostGiB': 2, 'memory': '768MiB', 'cpu': 1, 'go': '160MiB', 'requests': 64, 'readers': 2, 'nodeMb': 384},
+    'standard': {'hostGiB': 4, 'memory': '1024MiB', 'cpu': 2, 'go': '256MiB', 'requests': 128, 'readers': 4, 'nodeMb': 512},
+    'balanced': {'hostGiB': 8, 'memory': '1536MiB', 'cpu': 2, 'go': '384MiB', 'requests': 256, 'readers': 8, 'nodeMb': 768},
+    'throughput': {'hostGiB': 16, 'memory': '2048MiB', 'cpu': 4, 'go': '512MiB', 'requests': 512, 'readers': 12, 'nodeMb': 1024},
 }
 ROLES = ('core', 'updater')
 DEFAULT_REGISTRY = 'docker.cnb.cool/sorkai/sedgeblog'
@@ -87,7 +88,7 @@ def safe_root(value):
 
 
 def checked_origin(value):
-    match = re.fullmatch(r'(https?)://([A-Za-z0-9.-]+)(?::([0-9]{1,5}))?', value or '')
+    match = re.fullmatch(r'(https?)://([A-Za-z0-9.-]+|\[::1\])(?::([0-9]{1,5}))?', value or '')
     if not match:
         raise InstallError('管理来源必须是 http(s)://host[:port]，不带路径、凭据或查询')
     scheme, host, port = match.group(1), match.group(2), match.group(3)
@@ -222,6 +223,7 @@ services:
       SEDGE_UPDATER_SOCKET: /updater-socket/updater.sock
       SEDGE_AUTH_ORIGINS: ${{SEDGE_AUTH_ORIGINS:?set the HTTPS admin origin}}
       ALLOWED_ORIGINS: ${{SEDGE_AUTH_ORIGINS:?set the HTTPS admin origin}}
+      SEDGE_ADMIN_ORIGIN: ${{SEDGE_AUTH_ORIGINS:?set the HTTPS admin origin}}
       SEDGE_AUTH_RP_ID: ${{SEDGE_AUTH_RP_ID:?set the admin hostname}}
       # The published port is bound to loopback, so every visitor arrives from the
       # Docker bridge address. Without TRUST_PROXY the client IP resolves to that
@@ -339,13 +341,14 @@ class Installation:
             f'SEDGE_UPDATER_IMAGE={plan["images"]["updater"]}',
             f'SEDGE_IMAGE_REPO={image_repo(plan["images"]["core"])}',
             f'SEDGE_AUTH_ORIGINS={plan["origin"]}',
-            f'SEDGE_AUTH_RP_ID={plan["origin"].split("://", 1)[1].split(":", 1)[0]}',
+            f'SEDGE_AUTH_RP_ID={urlsplit(plan["origin"]).hostname or ""}',
             f'SEDGE_DOCKER_GID={plan["dockerGid"]}',
             f'SEDGE_PORT={plan["port"]}',
             f'SEDGE_CORE_MEMORY={memory_m(PRESETS[plan["profile"]]["memory"])}',
             f'SEDGE_CORE_CPU={PRESETS[plan["profile"]]["cpu"]}',
             f'SEDGE_GO_MEMORY_TARGET={PRESETS[plan["profile"]]["go"]}',
             f'SEDGE_GO_MAXPROCS={ceil_cpu(PRESETS[plan["profile"]]["cpu"])}',
+            f'SEDGE_NODE_MAX_OLD_SPACE_MB={PRESETS[plan["profile"]]["nodeMb"]}',
             'SEDGE_ASSET_AVIF=0',
             '',
         ]

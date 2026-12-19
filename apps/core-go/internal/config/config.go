@@ -176,7 +176,11 @@ func (c *Config) SetPaths(databasePath, dataOverride string) error {
 	c.HTTP.BuiltinThemeRoot = fallback("SEDGE_BUILTIN_THEME_ROOT", filepath.Join(codeRoot, "themes"))
 	c.HTTP.ThemeRuntimeDigest = LoadRuntimeDigest(resolveBinary("SEDGE_NODE_BIN", "node"), codeRoot)
 	c.HTTP.AdminDir = fallback("SEDGE_ADMIN_DIR", filepath.Join(codeRoot, "apps", "admin", "dist"))
-	c.HTTP.Storage.AdminOrigin = fallback("SEDGE_ADMIN_ORIGIN", "http://localhost:3000")
+	defaultAdminOrigin := "http://localhost:3000"
+	if len(c.HTTP.Security.Origins) > 0 {
+		defaultAdminOrigin = strings.TrimSpace(c.HTTP.Security.Origins[0])
+	}
+	c.HTTP.Storage.AdminOrigin = fallback("SEDGE_ADMIN_ORIGIN", defaultAdminOrigin)
 	c.HTTP.Storage.SecretsFile = fallback("SEDGE_STORAGE_SECRETS_FILE", filepath.Join(filepath.Dir(c.Database), "..", "keys", "storage-secrets.json"))
 	c.HTTP.Storage.AssetRoot = fallback("SEDGE_ASSET_ROOT", filepath.Join(data, "assets"))
 	c.HTTP.Storage.PrivateCIDRs = os.Getenv("SEDGE_STORAGE_PRIVATE_CIDRS")

@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -140,6 +141,15 @@ func (d *Docker) run(ctx context.Context, timeout time.Duration, args ...string)
 	defer cancel()
 	command := exec.CommandContext(runCtx, "docker", args...)
 	command.Dir = d.ComposeDir
+	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	command.Cancel = func() error {
+		if command.Process == nil {
+			return nil
+		}
+		_ = syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
+		return nil
+	}
+	command.WaitDelay = 5 * time.Second
 	command.Env = []string{
 		"PATH=/usr/local/bin:/usr/bin:/bin",
 		"HOME=/tmp",

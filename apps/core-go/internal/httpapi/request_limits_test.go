@@ -152,13 +152,30 @@ func TestLongTransferRoutesAreRecognized(t *testing.T) {
 		{"PUT", "/api/admin/assets/uploads/id-1/parts/0", true},
 		{"PUT", "/api/agent/v1/uploads/id-1/parts/0", true},
 		{"GET", "/api/admin/contents", false},
-		{"POST", "/api/admin/backups", false},
+		{"POST", "/api/admin/backups", true},
 	}
 	for _, tc := range cases {
 		r := httptest.NewRequest(tc.method, tc.path, nil)
 		if got := isLongTransferRoute(r); got != tc.want {
 			t.Fatalf("%s %s: got %v, want %v", tc.method, tc.path, got, tc.want)
 		}
+	}
+}
+
+func TestUnauthenticatedLongTransferDoesNotGetLongDeadline(t *testing.T) {
+	app := limitsApp(t, Options{MaxRequests: 2, RequestTimeout: 120 * time.Second})
+	var gotRemaining time.Duration
+	started := time.Now()
+	app.requestBounds(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		deadline, ok := r.Context().Deadline()
+		if !ok {
+			t.Fatal("expected request deadline")
+		}
+		gotRemaining = deadline.Sub(started)
+		w.WriteHeader(http.StatusUnauthorized)
+	})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/api/admin/media", nil))
+	if gotRemaining > 15*time.Second {
+		t.Fatalf("unauthenticated long-transfer route received excessive deadline: %v", gotRemaining)
 	}
 }
 

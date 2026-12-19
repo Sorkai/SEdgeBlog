@@ -2,6 +2,7 @@ package operations
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"os"
@@ -158,7 +159,7 @@ func (s *Service) RegisterDownloads(mux *http.ServeMux) {
 		}
 		w.Header().Set("Content-Disposition", "attachment; filename=\"sedgeblog-export.json\"")
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, encode(v))
+		_ = json.NewEncoder(w).Encode(v)
 	})))
 	mux.Handle("GET /api/admin/backups/{id}", s.Security.Require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")

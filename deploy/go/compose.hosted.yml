@@ -36,6 +36,7 @@ services:
       SEDGE_UPDATER_SOCKET: /updater-socket/updater.sock
       SEDGE_AUTH_ORIGINS: ${SEDGE_AUTH_ORIGINS:?set the HTTPS admin origin}
       ALLOWED_ORIGINS: ${SEDGE_AUTH_ORIGINS:?set the HTTPS admin origin}
+      SEDGE_ADMIN_ORIGIN: ${SEDGE_AUTH_ORIGINS:?set the HTTPS admin origin}
       SEDGE_AUTH_RP_ID: ${SEDGE_AUTH_RP_ID:?set the admin hostname}
       # The published port is bound to loopback, so every visitor arrives from the
       # Docker bridge address. Without TRUST_PROXY the client IP resolves to that

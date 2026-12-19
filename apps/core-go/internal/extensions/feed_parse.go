@@ -27,7 +27,7 @@ type FeedEntry struct {
 type xmlNode struct {
 	name     string
 	attrs    map[string]string
-	text     string
+	text     strings.Builder
 	children []*xmlNode
 }
 
@@ -41,7 +41,7 @@ func (n *xmlNode) child(name string) *xmlNode {
 }
 func (n *xmlNode) value(name string) string {
 	if c := n.child(name); c != nil {
-		return strings.TrimSpace(c.text)
+		return strings.TrimSpace(c.text.String())
 	}
 	return ""
 }
@@ -115,7 +115,7 @@ func ParseFeed(input, sourceID, sourceTitle, sourceURL string) ([]FeedEntry, err
 			}
 			stack = stack[:len(stack)-1]
 		case xml.CharData:
-			stack[len(stack)-1].text += string(token)
+			stack[len(stack)-1].text.Write(token)
 		}
 	}
 	if len(root.children) != 1 || len(stack) != 1 {
@@ -150,7 +150,7 @@ func ParseFeed(input, sourceID, sourceTitle, sourceURL string) ([]FeedEntry, err
 			if child.name == "link" && (child.attrs["rel"] == "" || child.attrs["rel"] == "alternate") {
 				link = child.attrs["href"]
 				if link == "" {
-					link = strings.TrimSpace(child.text)
+					link = strings.TrimSpace(child.text.String())
 				}
 				break
 			}

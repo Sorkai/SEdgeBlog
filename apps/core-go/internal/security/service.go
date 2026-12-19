@@ -11,6 +11,7 @@ import (
 	"errors"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -339,6 +340,16 @@ func (c *call) origin() error {
 	}
 	return failure(403, "ORIGIN", "登录请求来源不受允许")
 }
+func rateLimitNetworkKey(raw string) string {
+	ip := net.ParseIP(raw)
+	if ip == nil {
+		return raw
+	}
+	if v4 := ip.To4(); v4 != nil {
+		return v4.String()
+	}
+	return ip.Mask(net.CIDRMask(64, 128)).String() + "/64"
+}
 func (s *Service) network(r *http.Request) string {
 	if s.options.ClientIP == nil {
 		return "direct"
@@ -347,7 +358,7 @@ func (s *Service) network(r *http.Request) string {
 	if ip == "" || ip == "direct" {
 		return "direct"
 	}
-	return cryptox.SHA256(ip)[:16]
+	return cryptox.SHA256(rateLimitNetworkKey(ip))[:16]
 }
 func browser(r *http.Request) string {
 	ua := r.UserAgent()

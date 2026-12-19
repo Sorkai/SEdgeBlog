@@ -142,7 +142,6 @@ func NewRequester(o NetworkOptions) Requester {
 					port = "443"
 				}
 			}
-			pinned := net.JoinHostPort(addresses[0].IP.String(), port)
 			dial := o.DialContext
 			if dial == nil {
 				dial = (&net.Dialer{}).DialContext
@@ -159,7 +158,16 @@ func NewRequester(o NetworkOptions) Requester {
 				return nil, networkError()
 			}
 			transport := &http.Transport{Proxy: nil, DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-				return dial(ctx, network, pinned)
+				var lastErr error
+				for _, candidate := range addresses {
+					pinned := net.JoinHostPort(candidate.IP.String(), port)
+					conn, dialErr := dial(ctx, network, pinned)
+					if dialErr == nil {
+						return conn, nil
+					}
+					lastErr = dialErr
+				}
+				return nil, lastErr
 			}, TLSClientConfig: tc, DisableCompression: true, DisableKeepAlives: true, MaxResponseHeaderBytes: 64 * 1024}
 			client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 			req, e := http.NewRequestWithContext(ctx, method, u.String(), bytes.NewBufferString(opt.Body))

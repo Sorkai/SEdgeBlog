@@ -118,7 +118,7 @@ func (a *App) ip(r *http.Request) string {
 }
 func (a *App) registerPublic() {
 	a.route("POST /api/public/visitor", false, func(r *http.Request) (response, error) {
-		if e := a.Interactions.RateLimit(r.Context(), "visitor:"+cryptox.SHA256(a.ip(r)), 60, 600); e != nil {
+		if e := a.Interactions.RateLimit(r.Context(), "visitor:"+cryptox.SHA256(rateLimitKey(a.ip(r))), 60, 600); e != nil {
 			return response{}, e
 		}
 		token, e := a.Interactions.NewVisitor(r.Context())
@@ -160,7 +160,7 @@ func (a *App) registerPublic() {
 		return response{Data: page}, nil
 	})
 	a.route("POST /api/public/subjects/{id}/comments", false, func(r *http.Request) (response, error) {
-		if e := a.Interactions.RateLimit(r.Context(), "comment-ip:"+cryptox.SHA256(a.ip(r)), 120, 600); e != nil {
+		if e := a.Interactions.RateLimit(r.Context(), "comment-ip:"+cryptox.SHA256(rateLimitKey(a.ip(r))), 120, 600); e != nil {
 			return response{}, e
 		}
 		actor, e := a.Interactions.Actor(r.Context(), r.Header.Get("X-Visitor-Token"))

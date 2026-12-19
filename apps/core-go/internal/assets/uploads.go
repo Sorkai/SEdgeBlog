@@ -98,7 +98,7 @@ func (s *Service) CreateUpload(ctx context.Context, p *security.Principal, raw a
 		if e = s.quota(ctx, input.Size); e != nil {
 			return e
 		}
-		if _, e = s.DB.Exec(ctx, "INSERT INTO asset_uploads VALUES(?,?,?,?,?,?,?,?,?,'receiving',NULL,NULL,?,?,NULL,NULL,NULL)", input.OperationID, p.AccountID, hash, input.Name, input.MIME, input.Size, input.SHA256, input.Alt, input.Group, s.stamp(s.options.Now().Add(24*time.Hour)), s.now()); e != nil {
+		if _, e = s.DB.Exec(ctx, "INSERT INTO asset_uploads VALUES(?,?,?,?,?,?,?,?,?,'receiving',NULL,NULL,?,?,NULL,NULL,NULL)", input.OperationID, p.AccountID, hash, input.Name, input.MIME, input.Size, input.SHA256, input.Alt, input.Group, s.stamp(s.options.Now().Add(15*time.Minute)), s.now()); e != nil {
 			return e
 		}
 		if e = s.Storage.AuthorizeBinding(ctx, p, binding, t.Kind, false); e != nil {
@@ -227,8 +227,6 @@ func (s *Service) ReceivePart(ctx context.Context, p *security.Principal, id str
 	}
 	defer f.Close()
 	defer os.Remove(temp)
-	timer := time.AfterFunc(60*time.Second, func() { body.Close() })
-	defer timer.Stop()
 	hash := sha256.New()
 	size, e := io.Copy(io.MultiWriter(f, hash), io.LimitReader(body, expected+1))
 	if e != nil {

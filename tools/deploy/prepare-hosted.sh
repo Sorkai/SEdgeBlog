@@ -67,7 +67,7 @@ case "$profile" in
   auto | compact | standard | balanced | throughput) ;;
   *) fail "--profile 取 auto、compact、standard、balanced 或 throughput" ;;
 esac
-[[ "$port" =~ ^[0-9]+$ ]] || fail "--port 必须是数字"
+[[ "$port" =~ ^[0-9]+$ ]] && [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || fail "--port 必须是 1–65535 的数字"
 [[ "$tag" =~ ^[A-Za-z0-9._-]+$ ]] || fail "--tag 格式无效"
 
 host="${origin#https://}"
@@ -196,7 +196,14 @@ ceil_positive_int() {
 
 core_memory_m="$(normalize_memory_m "$core_memory")"
 go_maxprocs="$(ceil_positive_int "$core_cpu")"
-echo "档位 $(sed -n 's/^profile: *//p' "$config/resources.yaml" | head -n 1)：core $core_memory ($core_memory_m) / $core_cpu vCPU (GOMAXPROCS=$go_maxprocs) / Go $go_target"
+resolved_profile="$(sed -n 's/^profile: *//p' "$config/resources.yaml" | head -n 1)"
+case "$resolved_profile" in
+  compact) node_max_old_space='384' ;;
+  balanced) node_max_old_space='768' ;;
+  throughput) node_max_old_space='1024' ;;
+  *) node_max_old_space='512' ;;
+esac
+echo "档位 ${resolved_profile}：core $core_memory ($core_memory_m) / $core_cpu vCPU (GOMAXPROCS=$go_maxprocs) / Go $go_target / Node ${node_max_old_space}MB"
 
 # doctor 只报告，不阻断：内存不足时打印 [WARN]，退出码仍是 0。
 if ! run_frozen -v "$config:/run/config:ro" -- "$core_image" resources doctor --source=/run/config/resources.yaml >/dev/null; then
@@ -239,6 +246,7 @@ SEDGE_CORE_MEMORY=$core_memory_m
 SEDGE_CORE_CPU=$core_cpu
 SEDGE_GO_MEMORY_TARGET=$go_target
 SEDGE_GO_MAXPROCS=$go_maxprocs
+SEDGE_NODE_MAX_OLD_SPACE_MB=$node_max_old_space
 SEDGE_ASSET_AVIF=0
 EOF
   chown 1000:1000 "$env_tmp"
@@ -257,7 +265,7 @@ fi
 if [ -e "$compose_dir/docker-compose.yml" ]; then
   echo "已存在，未改动：$compose_dir/docker-compose.yml"
 else
-  install -m 600 "$compose_src" "$compose_dir/docker-compose.yml"
+  install -o 1000 -g 1000 -m 600 "$compose_src" "$compose_dir/docker-compose.yml"
   echo "已就绪：$compose_dir/docker-compose.yml"
 fi
 

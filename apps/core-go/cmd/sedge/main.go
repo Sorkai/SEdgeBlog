@@ -146,7 +146,7 @@ func run() error {
 			result, e = service.RestoreDatabase(context.Background(), *source, *destination, *assetsSource)
 		}
 		if e != nil {
-			return errors.New("restore failed: verify the backup, matching assets and new destination")
+			return fmt.Errorf("restore failed: %w", e)
 		}
 		return json.NewEncoder(os.Stdout).Encode(result)
 	}

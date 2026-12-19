@@ -54,7 +54,7 @@ func isLongTransferRoute(r *http.Request) bool {
 			return true
 		}
 	case http.MethodPost:
-		return p == "/api/admin/themes/install" || p == "/api/admin/media"
+		return p == "/api/admin/themes/install" || p == "/api/admin/media" || p == "/api/admin/backups"
 	case http.MethodPut:
 		return strings.Contains(p, "/parts/") && (strings.HasPrefix(p, "/api/admin/assets/uploads/") || strings.HasPrefix(p, "/api/agent/v1/uploads/"))
 	}
@@ -70,11 +70,28 @@ func bypassesPublicRequestSlots(r *http.Request) bool {
 	return r.Method == http.MethodPost && r.URL.Path == "/internal/backup"
 }
 
+func (a *App) isAuthenticatedForLongTransfer(r *http.Request) bool {
+	if strings.HasPrefix(r.URL.Path, "/api/agent/v1/") {
+		p, err := a.Security.AuthenticateAgent(r)
+		return err == nil && p != nil
+	}
+	p, err := a.Security.Session(r)
+	return err == nil && p != nil
+}
+
 func (a *App) requestBounds(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		timeout := a.options.RequestTimeout
-		if isLongTransferRoute(r) && timeout < longTransferTimeout {
-			timeout = longTransferTimeout
+		if isLongTransferRoute(r) {
+			if a.isAuthenticatedForLongTransfer(r) {
+				if timeout < longTransferTimeout {
+					timeout = longTransferTimeout
+				}
+			} else if timeout > 10*time.Second {
+				// Prevent unauthenticated callers from pinning shared request slots
+				// for the 15-minute transfer window before reaching auth middleware.
+				timeout = 10 * time.Second
+			}
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), timeout)
 		defer cancel()

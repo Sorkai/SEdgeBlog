@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"sync"
 
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/analytics"
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/apierr"
@@ -56,6 +57,7 @@ type Service struct {
 	Extensions    *extensions.Service
 	Notifications *notifications.Service
 	Options       Options
+	backupMu      sync.Mutex
 }
 type Object = cryptox.OrderedObject
 

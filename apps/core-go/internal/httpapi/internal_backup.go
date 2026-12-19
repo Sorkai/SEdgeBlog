@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"crypto/subtle"
+	"errors"
 	"net"
 	"net/http"
 	"sync"
@@ -38,6 +39,11 @@ func (a *App) registerInternalBackup() {
 		defer cancel()
 		receipt, err := a.Operations.CreateBackup(ctx)
 		if err != nil {
+			var typed *apierr.Error
+			if errors.As(err, &typed) && typed.Code == "BACKUP_IN_PROGRESS" {
+				writeError(w, typed)
+				return
+			}
 			writeError(w, apierr.New(503, "BACKUP_FAILED", "更新前备份失败，请检查数据目录空间"))
 			return
 		}

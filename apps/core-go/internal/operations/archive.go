@@ -80,6 +80,10 @@ func (s *Service) copyBackupFiles(ctx context.Context, stage, prefix string, fil
 	return nil
 }
 func (s *Service) CreateFullBackup(ctx context.Context, owns func() bool) (result map[string]any, err error) {
+	if !s.backupMu.TryLock() {
+		return nil, apierr.New(409, "BACKUP_IN_PROGRESS", "已有备份任务正在进行，请稍后重试")
+	}
+	defer s.backupMu.Unlock()
 	if owns == nil {
 		owns = func() bool { return true }
 	}

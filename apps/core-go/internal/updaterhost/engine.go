@@ -398,9 +398,16 @@ func (e *Engine) rollback(ctx context.Context, id string, raw []byte, oldImageRe
 	e.setPhase(id, updater.StateRestarting)
 	if oldImageID != "" && oldImageRef != "" {
 		// Re-pin the old tag to the exact pre-update image ID in case the tag
-		// was overwritten or untagged locally.
-		if tagErr := e.Docker.Tag(rollbackCtx, oldImageID, oldImageRef); tagErr != nil {
-			slog.Warn("failed to re-pin old image tag during rollback", "imageID", oldImageID, "ref", oldImageRef, "error", tagErr.Error())
+		// was overwritten or untagged locally. Strip any @sha256 digest suffix
+		// because `docker tag` only accepts a repository[:tag] target.
+		tagRef := oldImageRef
+		if at := strings.IndexByte(tagRef, '@'); at >= 0 {
+			tagRef = tagRef[:at]
+		}
+		if tagRef != "" {
+			if tagErr := e.Docker.Tag(rollbackCtx, oldImageID, tagRef); tagErr != nil {
+				slog.Warn("failed to re-pin old image tag during rollback", "imageID", oldImageID, "ref", tagRef, "error", tagErr.Error())
+			}
 		}
 	}
 	if err := atomicWrite(envPath(e.Options.ComposeDir), raw); err != nil {

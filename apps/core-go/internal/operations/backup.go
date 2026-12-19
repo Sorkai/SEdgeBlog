@@ -9,10 +9,15 @@ import (
 	"path/filepath"
 
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/analytics"
+	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/apierr"
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/database"
 )
 
 func (s *Service) CreateBackup(ctx context.Context) (map[string]any, error) {
+	if !s.backupMu.TryLock() {
+		return nil, apierr.New(409, "BACKUP_IN_PROGRESS", "已有备份任务正在进行，请稍后重试")
+	}
+	defer s.backupMu.Unlock()
 	root, e := s.root()
 	if e != nil {
 		return nil, e
@@ -43,9 +48,16 @@ func (s *Service) CreateBackup(ctx context.Context) (map[string]any, error) {
 		return nil, e
 	}
 	e = (&analytics.Service{DB: snapshot}).PrepareBackup(ctx, s.DB.Path, true)
+	var checkpointErr error
+	if e == nil {
+		_, checkpointErr = snapshot.Exec(ctx, "PRAGMA wal_checkpoint(TRUNCATE)")
+	}
 	closeErr := snapshot.Close()
 	if e != nil {
 		return nil, e
+	}
+	if checkpointErr != nil {
+		return nil, checkpointErr
 	}
 	if closeErr != nil {
 		return nil, closeErr
@@ -132,7 +144,16 @@ func (s *Service) RestoreDatabase(ctx context.Context, source, destination, asse
 			return nil, e
 		}
 	}
-	local := *s
+	local := Service{
+		DB:            s.DB,
+		Security:      s.Security,
+		Content:       s.Content,
+		Publishing:    s.Publishing,
+		Analytics:     s.Analytics,
+		Extensions:    s.Extensions,
+		Notifications: s.Notifications,
+		Options:       s.Options,
+	}
 	local.Options.VerifyThemes = func(context.Context, *database.Store, string) error { return nil }
 	if e = local.restoreState(ctx, db, stage, root, ArchiveManifest{ID: meta.ID}); e != nil {
 		return nil, e
