@@ -139,42 +139,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="page">
-    <header>
+  <section class="updates-page">
+    <header class="page-header">
       <h1>系统更新</h1>
-      <p>
-        更新由独立边车 <code>sedge-updater</code> 执行，只安装 CNB 仓库中的
-        <code>vX.Y.Z</code> 稳定版本；停止边车不影响写作、预览、构建与发布。
-      </p>
-    </header>
-    <ErrorMessage :error="error" />
-    <p v-if="!owner" class="notice">只有站点所有者可以检查或安装更新。</p>
-    <p v-if="message" role="status" class="notice">{{ message }}</p>
-    <p v-if="state && !state.managed" role="status" class="notice">
-      更新边车未启动，博客可以正常使用。需要在线更新时，在服务器执行
-      <code>docker compose up -d updater</code>。
-    </p>
-
-    <section v-if="state" class="card">
-      <dl class="facts">
-        <div>
-          <dt>当前版本</dt>
-          <dd>{{ state.current }}</dd>
-        </div>
-        <div>
-          <dt>镜像仓库</dt>
-          <dd><code>{{ state.repository }}</code></dd>
-        </div>
-        <div>
-          <dt>最新稳定版本</dt>
-          <dd>{{ state.latest || '尚未检查' }}</dd>
-        </div>
-        <div>
-          <dt>上次检查</dt>
-          <dd>{{ state.checkedAt ? dateText(state.checkedAt) : '—' }}</dd>
-        </div>
-      </dl>
-      <div class="actions">
+      <div v-if="state" class="actions">
         <button :disabled="busy || !owner || !state.managed" @click="check">
           检查更新
         </button>
@@ -188,26 +156,73 @@ onBeforeUnmount(() => {
           更新到 {{ state.latest || '最新版本' }}
         </button>
       </div>
+    </header>
+    <ErrorMessage :error="error" />
+    <p v-if="!owner" class="notice warning">只有站点所有者可以检查或安装更新。</p>
+    <p v-if="message" role="status" class="notice">{{ message }}</p>
+    <p v-if="state && !state.managed" role="status" class="notice warning">
+      在线更新服务未启动，博客仍可正常写作与发布。如需在线更新，请展开下方部署说明。
+    </p>
+
+    <section v-if="state" class="surface-panel">
+      <dl class="facts">
+        <div>
+          <dt>当前版本</dt>
+          <dd class="tabular">{{ state.current }}</dd>
+        </div>
+        <div>
+          <dt>镜像仓库</dt>
+          <dd><code>{{ state.repository }}</code></dd>
+        </div>
+        <div>
+          <dt>最新稳定版本</dt>
+          <dd class="tabular">{{ state.latest || '尚未检查' }}</dd>
+        </div>
+        <div>
+          <dt>上次检查</dt>
+          <dd class="tabular">
+            {{ state.checkedAt ? dateText(state.checkedAt) : '—' }}
+          </dd>
+        </div>
+      </dl>
     </section>
 
-    <section v-if="run" class="card">
+    <section v-if="run" class="surface-panel">
       <h2>最近一次更新</h2>
       <dl class="facts">
         <div>
           <dt>状态</dt>
-          <dd>{{ runLabel[run.state] || run.state }}</dd>
+          <dd>
+            <span
+              :class="[
+                'status',
+                run.state === 'succeeded'
+                  ? 'status-published'
+                  : run.state === 'failed'
+                    ? 'status-danger'
+                    : run.state === 'rolled_back'
+                      ? 'status-warn'
+                      : run.state !== 'idle'
+                        ? 'status-info'
+                        : '',
+              ]"
+              >{{ runLabel[run.state] || run.state }}</span
+            >
+          </dd>
         </div>
         <div>
           <dt>版本</dt>
-          <dd>{{ run.from || '—' }} → {{ run.to }}</dd>
+          <dd class="tabular">{{ run.from || '—' }} → {{ run.to }}</dd>
         </div>
         <div>
           <dt>开始时间</dt>
-          <dd>{{ dateText(run.startedAt) }}</dd>
+          <dd class="tabular">{{ dateText(run.startedAt) }}</dd>
         </div>
         <div>
           <dt>结束时间</dt>
-          <dd>{{ run.finishedAt ? dateText(run.finishedAt) : '进行中' }}</dd>
+          <dd class="tabular">
+            {{ run.finishedAt ? dateText(run.finishedAt) : '进行中' }}
+          </dd>
         </div>
         <div v-if="run.backupPath" class="wide">
           <dt>更新前备份</dt>
@@ -222,9 +237,14 @@ onBeforeUnmount(() => {
       <p v-if="run.message" class="notice">{{ run.message }}</p>
     </section>
 
-    <section class="card notes">
-      <h2>更新过程</h2>
-      <ol>
+    <details class="settings-section">
+      <summary>更新机制与部署说明</summary>
+      <p class="muted">
+        更新由独立边车 <code>sedge-updater</code> 执行，只安装 CNB 仓库中的
+        <code>vX.Y.Z</code> 稳定版本；停止边车不影响写作、预览、构建与发布。
+        需要启用时可在服务器执行 <code>docker compose up -d updater</code>。
+      </p>
+      <ol class="notes-list">
         <li>生成一份 SQLite 一致性备份，备份失败则不继续。</li>
         <li>拉取目标镜像并原子更新编排目录中的 <code>.env</code>。</li>
         <li>
@@ -233,59 +253,52 @@ onBeforeUnmount(() => {
         </li>
         <li>健康检查超时则恢复旧 <code>.env</code> 与旧镜像并重新启动。</li>
       </ol>
-      <p>
-        备份位置与失败原因会保留在最近一次更新记录中；需要回退到更早版本时，请按运维文档手动处理。
-      </p>
-    </section>
+    </details>
   </section>
 </template>
 
 <style scoped>
-.page {
+.updates-page {
   display: grid;
-  gap: 1.25rem;
+  gap: 16px;
 }
-.card {
-  border: 1px solid var(--sedge-border, #d8d8d8);
-  border-radius: 12px;
-  padding: 1rem 1.25rem;
-  display: grid;
-  gap: 0.85rem;
+.surface-panel {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  padding: 18px 20px;
 }
 .facts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
-  gap: 0.75rem 1.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 14px 20px;
   margin: 0;
 }
 .facts .wide {
   grid-column: 1 / -1;
 }
 dt {
-  font-size: 0.8rem;
-  opacity: 0.7;
+  font-size: var(--text-xs);
+  color: var(--muted);
 }
 dd {
-  margin: 0.15rem 0 0;
+  margin: 4px 0 0;
+  font-size: var(--text-sm);
+  font-weight: 500;
   word-break: break-all;
-}
-.actions {
-  display: flex;
-  gap: 0.75rem;
-  flex-wrap: wrap;
-}
-.primary {
-  font-weight: 600;
 }
 .notice {
   margin: 0;
 }
 .hint {
-  font-size: 0.9em;
-  opacity: 0.8;
+  font-size: var(--text-xs);
+  color: var(--muted);
 }
-.notes ol {
-  margin: 0;
-  padding-left: 1.25rem;
+.notes-list {
+  margin: 8px 0 0;
+  padding-left: 20px;
+  font-size: var(--text-sm);
+  color: var(--ink-secondary);
+  line-height: 1.75;
 }
 </style>

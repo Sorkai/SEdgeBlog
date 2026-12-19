@@ -155,7 +155,7 @@ onBeforeUnmount(() => {
           {{ limits?.maxUrls ?? 200 }} 条）。失败最多重试
           {{ limits?.maxAttempts ?? 3 }} 次；引擎明确拒绝时不再重试。
         </p>
-        <label class="checkbox-field"
+        <label class="checkbox-label"
           ><input
             v-model="settings.enabled"
             type="checkbox"
@@ -163,7 +163,7 @@ onBeforeUnmount(() => {
         >
         <div v-if="settings.enabled" class="form-grid">
           <label v-for="engine in ENGINES" :key="engine.id">
-            <span class="checkbox-field"
+            <span class="checkbox-label"
               ><input v-model="settings.engines[engine.id]" type="checkbox" />{{
                 engine.name
               }}</span
@@ -186,7 +186,7 @@ onBeforeUnmount(() => {
         <p class="notice">
           {{ limits?.googleNote }}
         </p>
-        <label class="checkbox-field"
+        <label class="checkbox-label"
           ><input
             v-model="settings.googleAcknowledged"
             type="checkbox"

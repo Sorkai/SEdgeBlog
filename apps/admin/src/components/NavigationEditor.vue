@@ -88,3 +88,14 @@ function move(index: number, offset: number) {
     </button>
   </div>
 </template>
+
+<style scoped>
+.navigation-tree .navigation-tree {
+  margin: 16px 0 0 14px;
+  padding-left: 14px;
+  border-left: 2px solid var(--line);
+}
+.navigation-tree > .ordered-item:first-child {
+  border-top: 0;
+}
+</style>

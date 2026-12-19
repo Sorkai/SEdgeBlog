@@ -610,7 +610,7 @@ onMounted(() => action(load));
 }
 .security-page section {
   padding: 1.5rem 0;
-  border-top: 1px solid var(--line, #dce2e8);
+  border-top: 1px solid var(--line);
 }
 .security-page h2 {
   font-size: 1.15rem;
@@ -649,7 +649,7 @@ pre {
 }
 .notice {
   padding: 1rem;
-  background: var(--surface-muted, #f3f5f7);
+  background: var(--surface-subtle);
 }
 @media (max-width: 600px) {
   .security-page label {

@@ -273,3 +273,36 @@ onMounted(load);
     </div>
   </details>
 </template>
+
+<style scoped>
+.photo-order-list {
+  list-style: none;
+  padding: 0;
+}
+.photo-order-row {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  gap: 16px;
+  padding: 18px 0;
+  border-top: 1px solid var(--line);
+}
+.photo-order-row > img {
+  width: 150px;
+  max-height: 180px;
+  object-fit: contain;
+  background: var(--surface-subtle);
+  border-radius: var(--radius-sm);
+}
+.photo-order-row > .actions {
+  grid-column: 1 / -1;
+}
+@media (max-width: 760px) {
+  .photo-order-row {
+    grid-template-columns: 1fr;
+  }
+  .photo-order-row > img {
+    width: 100%;
+    max-height: 240px;
+  }
+}
+</style>

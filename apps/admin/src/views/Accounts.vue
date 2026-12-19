@@ -256,7 +256,7 @@ table {
 th,
 td {
   padding: 14px 8px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--line);
 }
 td button + button {
   margin-left: 8px;

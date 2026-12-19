@@ -659,3 +659,74 @@ onBeforeUnmount(() => {
     </div>
   </section>
 </template>
+
+<style>
+@layer components {
+  .plugin-workbench {
+    display: grid;
+    grid-template-columns: 184px minmax(0, 1fr);
+    gap: 28px;
+    align-items: start;
+  }
+  .plugin-navigation {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .plugin-navigation button {
+    justify-content: flex-start;
+    text-align: left;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 9px 12px;
+  }
+  .plugin-navigation button[aria-pressed='true'] {
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+  }
+  .plugin-navigation small {
+    font-size: 11px;
+  }
+  .plugin-settings {
+    min-width: 0;
+  }
+  .plugin-settings > p {
+    line-height: 1.7;
+  }
+  .track-list {
+    list-style: none;
+    padding: 0;
+  }
+  .track-list audio {
+    width: 100%;
+    margin: 14px 0 0;
+  }
+  .job-detail {
+    margin-top: 14px;
+  }
+  .job-detail textarea {
+    width: 100%;
+  }
+}
+@layer responsive {
+  @media (max-width: 760px) {
+    .plugin-workbench {
+      display: block;
+    }
+    .plugin-navigation {
+      flex-direction: row;
+      overflow-x: auto;
+      margin-bottom: 16px;
+    }
+    .plugin-navigation button {
+      flex-shrink: 0;
+      min-width: 96px;
+    }
+  }
+}
+</style>

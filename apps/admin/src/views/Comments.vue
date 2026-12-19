@@ -216,3 +216,50 @@ onMounted(async () => {
     <span class="muted">已加载 {{ comments.length }} 条，还有更多待处理。</span>
   </p>
 </template>
+
+<style scoped>
+.comment-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.comment-list > li {
+  border-bottom: 1px solid var(--line);
+  padding: 20px 0;
+}
+.comment-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 4px;
+}
+.comment-meta strong {
+  font-size: var(--text-base);
+}
+.comment-subject {
+  font-size: var(--text-xs);
+  color: var(--muted);
+  margin-bottom: 12px;
+}
+.comment-body {
+  white-space: pre-wrap;
+  font-size: var(--text-base);
+  line-height: 1.75;
+}
+.comment-contact {
+  font-size: var(--text-xs);
+  color: var(--muted);
+  margin: 8px 0;
+}
+.comment-contact p {
+  margin-bottom: 6px;
+}
+.reply-form {
+  margin-top: 16px;
+  max-width: 720px;
+}
+.reply-form button {
+  margin-top: 10px;
+}
+</style>

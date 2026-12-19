@@ -173,12 +173,14 @@ onBeforeUnmount(() => {
 <template>
   <header class="page-header">
     <h1>发布记录</h1>
-    <button @click="load()" :disabled="loading">
-      {{ loading ? '正在刷新…' : '刷新状态' }}
-    </button>
-    <button @click="toggleAttention" :aria-pressed="attentionOnly">
-      {{ attentionOnly ? '显示全部发布' : '只看待处理' }}
-    </button>
+    <div class="actions">
+      <button @click="toggleAttention" :aria-pressed="attentionOnly">
+        {{ attentionOnly ? '显示全部发布' : '只看待处理' }}
+      </button>
+      <button @click="load()" :disabled="loading">
+        {{ loading ? '正在刷新…' : '刷新状态' }}
+      </button>
+    </div>
   </header>
   <ErrorMessage :error="error" />
   <section v-if="pending.length" class="form-section">
@@ -274,3 +276,74 @@ onBeforeUnmount(() => {
     </button>
   </section>
 </template>
+
+<style>
+@layer components {
+  .release-list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+  .release-list > li {
+    border-top: 1px solid var(--line);
+    padding: 20px 0;
+  }
+  .release-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 14px;
+  }
+  .release-header strong {
+    display: block;
+    margin-bottom: 4px;
+    font-size: 16px;
+  }
+  .deployment-list {
+    list-style: none;
+    padding: 0;
+    margin: 12px 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .deployment-list li {
+    display: grid;
+    grid-template-columns: 160px minmax(100px, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    font-size: var(--text-sm);
+    padding: 10px 14px;
+    background: var(--surface-sidebar);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+  }
+  .deployment-list a {
+    white-space: nowrap;
+  }
+  .release-details {
+    margin-top: 10px;
+    font-size: var(--text-xs);
+    overflow-wrap: anywhere;
+  }
+}
+@layer responsive {
+  @media (max-width: 1100px) {
+    .deployment-list li {
+      grid-template-columns: 120px 1fr;
+    }
+    .deployment-list a {
+      grid-column: 2;
+    }
+  }
+  @media (max-width: 760px) {
+    .deployment-list li {
+      grid-template-columns: 1fr 1fr;
+    }
+    .deployment-list a {
+      grid-column: 1 / -1;
+    }
+  }
+}
+</style>

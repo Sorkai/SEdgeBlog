@@ -288,7 +288,7 @@ onUnmounted(() => {
 }
 summary {
   cursor: pointer;
-  min-height: 44px;
+  min-height: var(--control-md);
   display: list-item;
   padding: 0.6rem 0;
 }

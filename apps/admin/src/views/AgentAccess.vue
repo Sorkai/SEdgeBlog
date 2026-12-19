@@ -563,7 +563,7 @@ function saveToken() {
 </script>
 <template>
   <section class="agent-access">
-    <header class="page-head">
+    <header class="page-header">
       <h1>AI 连接</h1>
       <button :disabled="loading || busy" @click="load">
         {{ loading ? '正在刷新…' : '刷新' }}
@@ -1038,27 +1038,42 @@ function saveToken() {
   max-width: 960px;
   min-width: 0;
 }
-.page-head,
+.page-header,
 .record-head,
-.actions,
-.agent-tabs {
+.actions {
   display: flex;
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
 }
-.page-head,
 .record-head {
   justify-content: space-between;
 }
 .agent-tabs {
+  display: flex;
+  gap: 4px;
   border-bottom: 1px solid var(--line);
-  padding-bottom: 12px;
-  margin-bottom: 24px;
+  margin-bottom: 20px;
+  overflow-x: auto;
+}
+.agent-tabs button {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+  min-height: 38px;
+  padding: 0 14px;
+}
+.agent-tabs button:hover:not(:disabled) {
+  background: transparent;
+  color: var(--ink);
 }
 .agent-tabs [aria-current] {
-  background: var(--soft);
-  border-color: var(--accent);
+  color: var(--ink);
+  font-weight: 600;
+  border-bottom-color: var(--accent);
 }
 h2 {
   font-size: 1.15rem;

@@ -9,6 +9,7 @@ import ErrorMessage from '../components/ErrorMessage.vue';
 import { publicationPermissions } from '../publication-permissions';
 
 import PublishReason from '../components/PublishReason.vue';
+import Icon from '../components/Icon.vue';
 import { contentMeta } from '../content-meta';
 const permissions = computed(() => publicationPermissions(session.value?.role));
 const publishReason = ref('');
@@ -49,9 +50,25 @@ function status(item: AdminContent) {
     : item.publishedRevision === null
       ? '草稿'
       : item.publishedRevision !== item.revision
-        ? '有未发布修改'
-        : '已选定发布';
+        ? '有改动'
+        : '已发布';
 }
+function statusClass(item: AdminContent) {
+  return item.withdrawn
+    ? 'status-withdrawn'
+    : item.publishedRevision === null
+      ? ''
+      : item.publishedRevision !== item.revision
+        ? 'status-changed'
+        : 'status-published';
+}
+const statusFilters = [
+  { value: 'all', label: '全部' },
+  { value: 'draft', label: '草稿' },
+  { value: 'changed', label: '有改动' },
+  { value: 'published', label: '已发布' },
+  { value: 'withdrawn', label: '已撤回' },
+];
 const selectable = computed(() =>
   items.value.filter((x) => !x.withdrawn).slice(0, 100),
 );
@@ -294,25 +311,30 @@ onMounted(load);
 </script>
 <template>
   <header class="page-header">
-    <h1>{{ title }}</h1>
-    <RouterLink class="button primary" :to="`/${section}/new`">{{
-      meta.create
-    }}</RouterLink>
+    <div class="page-title-group">
+      <h1>{{ title }}</h1>
+      <span v-if="!loading && total" class="page-count">{{ total }} 项</span>
+    </div>
+    <RouterLink class="button primary" :to="`/${section}/new`"
+      ><Icon name="plus" :size="15" />{{ meta.create }}</RouterLink
+    >
   </header>
   <ErrorMessage :error="error" />
-  <div v-if="batchPending" class="notice">
+  <div v-if="batchPending" class="notice warning">
     <p>这批操作的结果尚未核对。重试会使用同一操作，不会重复创建修订或发布。</p>
-    <button
-      :disabled="
-        busy || (batchPending.action === 'publish' && !permissions.publish)
-      "
-      @click="submitBatch(batchPending!)"
-    >
-      核对并重试
-    </button>
+    <div class="actions">
+      <button
+        :disabled="
+          busy || (batchPending.action === 'publish' && !permissions.publish)
+        "
+        @click="submitBatch(batchPending!)"
+      >
+        核对并重试
+      </button>
+    </div>
   </div>
-  <p v-if="message" class="notice" role="status">{{ message }}</p>
-  <p v-if="disabled" class="notice">
+  <p v-if="message" class="notice success" role="status">{{ message }}</p>
+  <p v-if="disabled" class="notice warning">
     {{ title }}功能尚未启用，现有内容保留。
     <template v-if="permissions.manageSite"
       ><RouterLink :to="`/plugins?plugin=${meta.plugin}`">启用功能</RouterLink
@@ -321,57 +343,94 @@ onMounted(load);
     <template v-else>请联系站点所有者或管理员启用后继续编辑。</template>
   </p>
   <div class="toolbar">
-    <label v-if="kind === 'link'"
-      >分组<select v-model="group" :disabled="busy">
+    <div class="segmented" role="group" aria-label="状态筛选">
+      <button
+        v-for="item in statusFilters"
+        :key="item.value"
+        type="button"
+        :aria-pressed="filter === item.value"
+        :disabled="busy"
+        @click="filter = item.value"
+      >
+        {{ item.label }}
+      </button>
+    </div>
+    <div class="toolbar-end">
+      <label v-if="kind === 'link'" class="sr-only" for="link-group-filter"
+        >分组</label
+      >
+      <select
+        v-if="kind === 'link'"
+        id="link-group-filter"
+        v-model="group"
+        aria-label="分组"
+        :disabled="busy"
+      >
         <option value="">全部分组</option>
         <option v-for="name in groups" :key="name" :value="name">
           {{ name }}
         </option>
-      </select></label
-    >
-    <label class="search"
-      >搜索<input
-        v-model="query"
-        :disabled="busy"
-        type="search"
-        placeholder="标题、路径或标签" /></label
-    ><label
-      >状态<select v-model="filter" :disabled="busy">
-        <option value="all">全部</option>
-        <option value="draft">草稿</option>
-        <option value="changed">有未发布修改</option>
-        <option value="published">已选定发布</option>
-        <option value="withdrawn">已撤回</option>
-      </select></label
-    ><button @click="load" :disabled="loading || busy">
-      {{ loading ? '正在刷新…' : '刷新' }}
-    </button>
+      </select>
+      <div class="search">
+        <div class="search-input-wrap">
+          <Icon name="search" :size="14" />
+          <input
+            v-model="query"
+            :disabled="busy"
+            type="search"
+            aria-label="搜索"
+            placeholder="搜索标题、路径或标签…"
+          />
+        </div>
+      </div>
+      <button
+        class="icon-btn"
+        type="button"
+        title="刷新"
+        aria-label="刷新"
+        :disabled="loading || busy"
+        @click="load"
+      >
+        <Icon name="refresh" :size="15" />
+      </button>
+    </div>
   </div>
   <div v-if="selected.length" class="selection-bar">
-    <span>已选择 {{ selected.length }} 项（每批最多 100 项）</span
-    ><button
-      v-if="permissions.publish"
-      @click="publish"
-      :disabled="busy || disabled || !!batchPending"
-    >
-      {{ busy ? '正在提交…' : '发布所选' }}</button
-    ><button :disabled="busy" @click="selected = []">取消选择</button
-    ><template v-if="kind === 'link'"
-      ><label
-        >移至分组<input
+    <span class="count-pill">{{ selected.length }}</span>
+    <span>项已选（每批最多 100 项）</span>
+    <div class="actions grow" style="justify-content: flex-end">
+      <template v-if="kind === 'link'">
+        <input
           v-model="destinationGroup"
+          style="width: 140px; min-height: 28px; font-size: 12px"
           maxlength="80"
           list="friend-group-list"
-          :disabled="busy" /></label
-      ><datalist id="friend-group-list">
-        <option v-for="name in groups" :key="name" :value="name" /></datalist
-      ><button
-        :disabled="busy || disabled || !destinationGroup.trim()"
-        @click="moveGroup"
+          placeholder="目标分组"
+          aria-label="移至分组"
+          :disabled="busy"
+        />
+        <datalist id="friend-group-list">
+          <option v-for="name in groups" :key="name" :value="name" />
+        </datalist>
+        <button
+          :disabled="busy || disabled || !destinationGroup.trim()"
+          @click="moveGroup"
+        >
+          保存分组
+        </button>
+      </template>
+      <button
+        v-if="permissions.publish"
+        class="primary"
+        :disabled="busy || disabled || !!batchPending"
+        @click="publish"
       >
-        保存分组
-      </button></template
-    >
+        {{ busy ? '正在提交…' : '发布所选' }}
+      </button>
+      <button class="ghost" :disabled="busy" @click="selected = []">
+        取消选择
+      </button>
+    </div>
   </div>
   <PublishReason
     v-if="selected.length && permissions.override"
@@ -451,8 +510,9 @@ onMounted(load);
             />
           </th>
           <th>标题</th>
-          <th>状态</th>
-          <th>最后修改</th>
+          <th class="status-col">状态</th>
+          <th class="date-col">最后修改</th>
+          <th class="row-actions-cell"></th>
         </tr>
       </thead>
       <tbody>
@@ -474,7 +534,8 @@ onMounted(load);
           <td>
             <RouterLink class="content-title" :to="`/${section}/${item.id}`">{{
               item.content.title
-            }}</RouterLink><small v-if="kind === 'link'"
+            }}</RouterLink
+            ><small v-if="kind === 'link'"
               >{{ item.content.features?.link?.group || '朋友' }} ·
               {{ item.content.features?.link?.url }}</small
             ><small v-else-if="kind === 'album'"
@@ -482,34 +543,43 @@ onMounted(load);
             ><small v-else>{{ item.content.path }}</small>
           </td>
           <td>
-            <span
-              :class="[
-                'status',
-                { 'status-warn': item.publishedRevision !== item.revision },
-              ]"
-              >{{ status(item) }}</span
-            >
+            <span :class="['status', statusClass(item)]">{{
+              status(item)
+            }}</span>
           </td>
           <td class="date-cell">{{ dateText(item.updatedAt) }}</td>
+          <td class="row-actions-cell">
+            <div class="row-actions">
+              <RouterLink
+                class="button icon-btn"
+                :to="`/${section}/${item.id}`"
+                title="编辑"
+                :aria-label="`编辑 ${item.content.title}`"
+                ><Icon name="post" :size="14"
+              /></RouterLink>
+            </div>
+          </td>
         </tr>
       </tbody>
     </table>
-    <nav v-if="totalPages > 1" class="toolbar" aria-label="分页">
-      <button
-        :disabled="busy || loading || page <= 1"
-        @click="((page -= 1), load())"
-      >
-        上一页
-      </button>
+    <nav v-if="totalPages > 1" class="pagination-bar" aria-label="分页">
       <span aria-live="polite"
         >第 {{ page }} / {{ totalPages }} 页，共 {{ total }} 项</span
       >
-      <button
-        :disabled="busy || loading || page >= totalPages"
-        @click="((page += 1), load())"
-      >
-        下一页
-      </button>
+      <div class="actions">
+        <button
+          :disabled="busy || loading || page <= 1"
+          @click="((page -= 1), load())"
+        >
+          上一页
+        </button>
+        <button
+          :disabled="busy || loading || page >= totalPages"
+          @click="((page += 1), load())"
+        >
+          下一页
+        </button>
+      </div>
     </nav>
   </div>
 </template>

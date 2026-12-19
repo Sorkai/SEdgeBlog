@@ -676,10 +676,12 @@ select {
   min-width: 0;
   max-width: 100%;
 }
-button,
-select,
-input:not([type='checkbox']) {
-  min-height: 44px;
+@media (max-width: 760px) {
+  button,
+  select,
+  input:not([type='checkbox']) {
+    min-height: 44px;
+  }
 }
 .sr-only {
   position: absolute;

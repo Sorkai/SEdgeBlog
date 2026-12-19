@@ -344,10 +344,31 @@ function title(value: ThemeOption, index: number) {
   max-height: calc(100dvh - 32px);
   overflow: auto;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   padding: 24px;
   color: var(--ink);
   background: var(--surface);
+  box-shadow: var(--shadow-md);
+}
+.nested-fields {
+  border-left: 2px solid var(--line);
+  padding: 0 0 0 14px;
+  margin: 12px 0;
+}
+.nested-fields legend {
+  font-weight: 600;
+  font-size: var(--text-sm);
+  margin-bottom: 12px;
+  padding: 0;
+}
+.theme-field > input,
+.theme-field > textarea,
+.theme-field > select {
+  width: 100%;
+  margin-top: 6px;
+}
+.theme-field > button {
+  margin-top: 8px;
 }
 .theme-asset-dialog::backdrop {
   background: rgb(0 0 0 / 45%);

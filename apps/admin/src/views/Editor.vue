@@ -84,7 +84,10 @@ import { publicationPermissions } from '../publication-permissions';
 
 import PublishReason from '../components/PublishReason.vue';
 import ContentFeaturesEditor from '../components/ContentFeatures.vue';
+import Icon from '../components/Icon.vue';
 import { contentMeta } from '../content-meta';
+const inspectorOpen = ref(true);
+const showPreview = ref(false);
 interface Revision {
   revision: number;
   createdAt: string;
@@ -1331,16 +1334,12 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
-  <header class="page-header editor-header">
-    <div>
+  <header class="editor-topbar">
+    <div class="editor-topbar-left">
       <RouterLink class="back-link" :to="`/${section}`"
-        >← {{ meta.title }}</RouterLink
+        ><Icon name="back" :size="14" />{{ meta.title }}</RouterLink
       >
-      <h1>
-        {{ record ? '编辑' + meta.singular : meta.create }}
-      </h1>
-    </div>
-    <div class="actions">
+      <span class="editor-divider" aria-hidden="true" />
       <span
         class="save-state"
         role="status"
@@ -1367,17 +1366,70 @@ onBeforeUnmount(() => {
             : busy
               ? '正在处理…'
               : saveConflict
-                ? '保存已暂停：版本冲突'
+                ? '版本冲突'
                 : autoPaused
                   ? '自动保存已暂停'
                   : dirty
                     ? ContentInputSchema.safeParse(content).success
-                      ? '等待自动保存'
-                      : '自动保存已暂停：待补全必填项'
+                      ? '有未保存修改'
+                      : '待补全必填项'
                     : record
                       ? '已保存'
-                      : ''
-        }}</span><button
+                      : meta.create
+        }}</span
+      >
+    </div>
+    <div class="editor-topbar-right">
+      <div class="segmented" role="group" aria-label="正文编辑模式">
+        <button
+          type="button"
+          :aria-pressed="editorMode === 'visual'"
+          :disabled="
+            content.format !== 'markdown' || composing || editorSwitching
+          "
+          @click="switchEditor('visual')"
+        >
+          可视化
+        </button>
+        <button
+          type="button"
+          :aria-pressed="editorMode === 'source'"
+          :disabled="composing || editorSwitching"
+          @click="switchEditor('source')"
+        >
+          源码
+        </button>
+      </div>
+      <div class="segmented mobile-tabs" aria-label="编辑视图">
+        <button
+          type="button"
+          :aria-pressed="mobilePanel === 'edit'"
+          @click="mobilePanel = 'edit'"
+        >
+          编辑
+        </button>
+        <button
+          type="button"
+          :aria-pressed="mobilePanel === 'preview'"
+          @click="
+            mobilePanel = 'preview';
+            showPreview = true;
+          "
+        >
+          预览
+        </button>
+      </div>
+      <button
+        type="button"
+        class="ghost"
+        style="min-height: 30px; padding: 0 10px"
+        :aria-pressed="showPreview"
+        @click="showPreview = !showPreview"
+      >
+        <Icon name="eye" :size="14" />预览
+      </button>
+      <button
+        style="min-height: 30px; padding: 0 12px"
         @click="save(false)"
         :disabled="
           busy ||
@@ -1390,10 +1442,12 @@ onBeforeUnmount(() => {
           pluginDisabled
         "
       >
-        保存草稿</button
-      ><button
+        保存草稿
+      </button>
+      <button
         v-if="permissions.publish"
         class="primary"
+        style="min-height: 30px; padding: 0 13px"
         @click="publish"
         :disabled="
           busy ||
@@ -1405,8 +1459,11 @@ onBeforeUnmount(() => {
           pluginDisabled
         "
       >
-        发布已保存版本</button
-      ><button
+        发布
+      </button>
+      <button
+        class="ghost"
+        style="min-height: 30px; padding: 0 10px"
         @click="submitReview"
         :disabled="
           busy ||
@@ -1421,186 +1478,353 @@ onBeforeUnmount(() => {
       >
         提交审核
       </button>
+      <button
+        type="button"
+        class="icon-btn"
+        :aria-pressed="inspectorOpen"
+        title="文章属性栏"
+        aria-label="文章属性栏"
+        @click="inspectorOpen = !inspectorOpen"
+      >
+        <Icon name="panel" :size="16" />
+      </button>
     </div>
   </header>
-  <ErrorMessage :error="error" />
-  <p v-if="pluginDisabled" class="notice">
-    {{ meta.title }}功能已停用，现有草稿保留。<RouterLink
-      v-if="permissions.manageSite"
-      :to="`/plugins?plugin=${meta.plugin}`"
-      >启用功能</RouterLink
-    >后可继续保存和发布。
-  </p>
-  <p v-if="message" class="notice" role="status">
-    {{ message }}
-    <RouterLink v-if="message.includes('审核')" to="/reviews"
-      >查看审核进度</RouterLink
+  <div v-if="recovery" class="recovery-strip">
+    <span>检测到未完成的编辑副本</span>
+    <select
+      aria-label="恢复副本"
+      :value="selectedRecoveryKey"
+      @change="selectRecovery(($event.target as HTMLSelectElement).value)"
     >
-    <RouterLink v-if="message.includes('发布')" to="/releases"
-      >查看发布记录</RouterLink
-    >
-  </p>
-  <div v-if="saveConflict" class="notice">
-    <p>
-      服务器已有更新，你的编辑仍保留在这里。先下载完整草稿，再读取最新版本进行合并。
-    </p>
-    <div class="actions">
-      <button @click="downloadContentDraft">下载完整草稿</button>
-      <button @click="inspectConflict">对照服务器最新版本</button>
-      <button @click="reload">读取最新版本</button>
-    </div>
-  </div>
-  <div v-if="saveConflict && conflictServer && conflictDiff" class="notice">
-    <p>服务器版本 {{ conflictServer.revision }} 与当前编辑的差异</p>
-    <p v-for="field in conflictDiff.fields" :key="field.path">
-      {{ metadataLabel(field.path) }}：{{ field.before }} → {{ field.after }}
-    </p>
-    <div v-if="conflictDiff.bodyChanged" class="compare-body">
-      <section>
-        <h3>服务器正文变化部分</h3>
-        <pre>{{ conflictDiff.before.slice(0, 30000) }}</pre>
-      </section>
-      <section>
-        <h3>当前编辑变化部分</h3>
-        <pre>{{ conflictDiff.after.slice(0, 30000) }}</pre>
-      </section>
-    </div>
-    <button @click="keepMyEdits" :disabled="saving">
-      使用当前编辑建立新草稿
-    </button>
-  </div>
-  <div v-if="createUnknown" class="notice">
-    <p>
-      新建请求的结果尚未核对，编辑和恢复副本仍保留。再次保存会先核对同一次操作，避免重复创建。
-    </p>
-    <button @click="save(false)" :disabled="saving">核对并继续保存</button>
-    <button @click="downloadContentDraft">下载完整草稿</button>
-  </div>
-  <p v-if="autosaveBlocked.length" class="notice" role="status">
-    自动保存已暂停：{{
-      autosaveBlocked.join('、')
-    }}还没填写完整。当前修改只保存在这台设备的恢复副本里，补全后会自动继续保存。<button
-      @click="downloadContentDraft"
-    >
-      下载完整草稿
-    </button>
-  </p>
-  <!-- A server-side save failure keeps pendingSave so the same operation can be
-       retried, which makes autosaveBlocked return [] and left the user with
-       only the four words "自动保存已暂停" and no hint that the unsaved edits
-       live solely in this device's recovery copy. -->
-  <p
-    v-if="autoPaused && pendingSave && !saveConflict"
-    class="notice"
-    role="status"
-  >
-    这次保存没有成功，服务器暂时无法写入。当前修改只保存在这台设备的恢复副本里，请保持此页打开或先下载完整草稿，稍后重试。<button
-      @click="downloadContentDraft"
-    >
-      下载完整草稿
-    </button>
-  </p>
-  <p v-if="recoveryWarning" class="notice" role="status">
-    {{ recoveryWarning }}
-    <button @click="downloadContentDraft">下载完整草稿</button>
-  </p>
-  <p v-if="recoveryNotice" class="notice" role="status">
-    {{ recoveryNotice }}
-  </p>
-  <div v-if="recovery" class="notice">
-    <p>此账号有未完成的编辑副本，恢复前可选择来源。</p>
-    <label
-      >恢复副本<select
-        :value="selectedRecoveryKey"
-        @change="selectRecovery(($event.target as HTMLSelectElement).value)"
+      <option
+        v-for="item in recoveryChoices"
+        :key="item.key"
+        :value="item.key"
       >
-        <option
-          v-for="item in recoveryChoices"
-          :key="item.key"
-          :value="item.key"
-        >
-          {{ dateText(item.draft.updatedAt) }} ·
-          {{ item.ownDocument ? '本页面副本' : '其他页面副本' }} ·
-          {{ item.draft.content.title || '未命名草稿' }}
-        </option>
-      </select></label
-    >
-    <p class="muted">
-      选择要继续编辑的副本；若服务器已有新版，请先核对并合并修改。
-    </p>
-    <button @click="restoreRecovery">恢复编辑</button>
-    <button @click="discardRecovery">丢弃所选副本</button>
+        {{ dateText(item.draft.updatedAt) }} ·
+        {{ item.ownDocument ? '本页面副本' : '其他页面副本' }} ·
+        {{ item.draft.content.title || '未命名草稿' }}
+      </option>
+    </select>
+    <div class="actions">
+      <button type="button" @click="restoreRecovery">恢复编辑</button>
+      <button type="button" class="ghost" @click="discardRecovery">
+        丢弃所选副本
+      </button>
+    </div>
   </div>
-  <button
-    v-if="!recovery && recoveryChoices.length"
-    @click="selectRecovery(recoveryChoices[0]!.key)"
-  >
-    查看本机恢复副本（{{ recoveryChoices.length }}）
-  </button>
-  <PublishReason
-    v-if="record && permissions.override"
-    v-model="publishReason"
-    :disabled="busy || saving"
-    :required="
-      error instanceof ApiFailure && error.code === 'OVERRIDE_REASON_REQUIRED'
-    "
-  />
-  <p v-if="record && session?.role === 'editor'" class="muted">
-    发布所选修订前须通过审核。<RouterLink to="/reviews"
-      >查看投稿审核</RouterLink
+  <div class="editor-banners">
+    <ErrorMessage :error="error" />
+    <p v-if="pluginDisabled" class="notice warning">
+      {{ meta.title }}功能已停用，现有草稿保留。<RouterLink
+        v-if="permissions.manageSite"
+        :to="`/plugins?plugin=${meta.plugin}`"
+        >启用功能</RouterLink
+      >后可继续保存和发布。
+    </p>
+    <p v-if="message" class="notice success" role="status">
+      {{ message }}
+      <RouterLink v-if="message.includes('审核')" to="/reviews"
+        >查看审核进度</RouterLink
+      >
+      <RouterLink v-if="message.includes('发布')" to="/releases"
+        >查看发布记录</RouterLink
+      >
+    </p>
+    <div v-if="saveConflict" class="notice warning">
+      <p>
+        服务器已有更新，你的编辑仍保留在这里。先下载完整草稿，再读取最新版本进行合并。
+      </p>
+      <div class="actions">
+        <button @click="downloadContentDraft">下载完整草稿</button>
+        <button @click="inspectConflict">对照服务器最新版本</button>
+        <button @click="reload">读取最新版本</button>
+      </div>
+    </div>
+    <div v-if="saveConflict && conflictServer && conflictDiff" class="notice">
+      <p>服务器版本 {{ conflictServer.revision }} 与当前编辑的差异</p>
+      <p v-for="field in conflictDiff.fields" :key="field.path">
+        {{ metadataLabel(field.path) }}：{{ field.before }} → {{ field.after }}
+      </p>
+      <div v-if="conflictDiff.bodyChanged" class="compare-body">
+        <section>
+          <h3>服务器正文变化部分</h3>
+          <pre>{{ conflictDiff.before.slice(0, 30000) }}</pre>
+        </section>
+        <section>
+          <h3>当前编辑变化部分</h3>
+          <pre>{{ conflictDiff.after.slice(0, 30000) }}</pre>
+        </section>
+      </div>
+      <button @click="keepMyEdits" :disabled="saving">
+        使用当前编辑建立新草稿
+      </button>
+    </div>
+    <div v-if="createUnknown" class="notice warning">
+      <p>
+        新建请求的结果尚未核对，编辑和恢复副本仍保留。再次保存会先核对同一次操作，避免重复创建。
+      </p>
+      <div class="actions">
+        <button @click="save(false)" :disabled="saving">核对并继续保存</button>
+        <button @click="downloadContentDraft">下载完整草稿</button>
+      </div>
+    </div>
+    <p v-if="autosaveBlocked.length" class="notice warning" role="status">
+      自动保存已暂停：{{
+        autosaveBlocked.join('、')
+      }}还没填写完整。当前修改只保存在这台设备的恢复副本里，补全后会自动继续保存。
+      <button @click="downloadContentDraft">下载完整草稿</button>
+    </p>
+    <p
+      v-if="autoPaused && pendingSave && !saveConflict"
+      class="notice warning"
+      role="status"
     >
-  </p>
-  <p v-if="loading" role="status">正在读取内容…</p>
-  <button v-else-if="!ready" @click="load">重新读取</button>
-  <template v-if="ready"
-    ><p v-if="record?.withdrawn" class="notice">
+      这次保存没有成功，服务器暂时无法写入。当前修改只保存在这台设备的恢复副本里，请保持此页打开或先下载完整草稿，稍后重试。
+      <button @click="downloadContentDraft">下载完整草稿</button>
+    </p>
+    <p v-if="recoveryWarning" class="notice warning" role="status">
+      {{ recoveryWarning }}
+      <button @click="downloadContentDraft">下载完整草稿</button>
+    </p>
+    <p v-if="recoveryNotice" class="notice" role="status">
+      {{ recoveryNotice }}
+    </p>
+    <p v-if="record?.withdrawn" class="notice error">
       这篇内容已申请撤回，可继续保存草稿；如需重新公开，请新建内容。
     </p>
-    <fieldset
-      class="editor-fields"
-      :disabled="busy || pluginDisabled || !!recovery"
+    <p v-if="content.format === 'html'" class="notice">
+      保留 HTML
+      原稿编辑，切换格式不会自动转换正文。保存会创建新版本，旧版本可从修订记录恢复。
+    </p>
+    <div v-if="editorLoadError" class="notice" role="alert">
+      <p>{{ editorLoadError }}</p>
+      <div class="actions">
+        <button type="button" @click="downloadContentDraft">
+          下载完整草稿
+        </button>
+        <button type="button" @click="reloadEditorPage">重新加载页面</button>
+      </div>
+    </div>
+    <p v-if="aiJob" class="notice" role="status">
+      {{
+        aiJob.state === 'succeeded'
+          ? '摘要已保存为新草稿。读取最新版本后查看，尚未发布。'
+          : aiJob.state === 'failed'
+            ? '摘要未能生成，可在任务记录查看原因。'
+            : '正在为已保存的第 ' +
+              aiRevision +
+              ' 版生成摘要；期间可继续编辑，结果不会覆盖后续修订。'
+      }}
+      <button v-if="aiJob.state === 'succeeded'" type="button" @click="reload">
+        读取最新版本
+      </button>
+      <RouterLink to="/plugins?tab=jobs&plugin=ai">查看摘要任务</RouterLink>
+    </p>
+    <p v-if="loading" role="status" class="muted" style="padding: 20px 0">
+      正在读取内容…
+    </p>
+    <button
+      v-else-if="!ready"
+      style="margin-top: 16px"
+      @click="load"
     >
-      <label class="title-field"
-        >{{
-          kind === 'link'
-            ? '网站名称'
-            : kind === 'album'
-              ? '相册名称'
-              : kind === 'moment'
-                ? '瞬间标题'
-                : '标题'
-        }}<input
-          v-model="content.title"
-          maxlength="240"
-          :placeholder="
-            kind === 'link'
-              ? '朋友的网站叫什么'
-              : kind === 'album'
-                ? '为这组照片取个名字'
-                : kind === 'moment'
-                  ? '用一句话记下此刻'
-                  : '给这篇内容起个标题'
-          "
-          :aria-invalid="!!fieldErrors.title"
-          :aria-describedby="fieldErrors.title ? 'title-error' : undefined"
-        /><small
-          id="title-error"
-          v-if="fieldErrors.title"
-          class="field-error"
-          >{{ fieldErrors.title }}</small
-        ></label
+      重新读取
+    </button>
+    <button
+      v-if="!recovery && recoveryChoices.length"
+      style="margin-top: 10px"
+      @click="selectRecovery(recoveryChoices[0]!.key)"
+    >
+      查看本机恢复副本（{{ recoveryChoices.length }}）
+    </button>
+  </div>
+  <div
+    v-if="ready"
+    :class="['editor-shell', { 'inspector-closed': !inspectorOpen }]"
+  >
+    <div class="editor-main">
+      <div
+        v-if="showMedia || showTemplates || showAssets || uploads.length"
+        style="padding: 12px 24px; border-bottom: 1px solid var(--line)"
       >
-      <ContentFeaturesEditor
-        v-if="content.features"
-        v-model="content.features"
-        :kind="kind"
-        @template="chooseTemplate"
-        :disabled="busy || pluginDisabled"
-      />
-      <div class="field-row">
-        <label class="grow"
+        <MediaPicker
+          v-if="showMedia"
+          selectable
+          delegate-uploads
+          v-model:storage-policy-id="uploadStoragePolicyId"
+          @files="selectedFiles"
+          @select="insert"
+        />
+        <div v-if="uploads.length" class="upload-tasks" role="status">
+          <p v-for="task in uploads" :key="task.operationId">
+            {{ task.name }} ·
+            {{
+              task.state === 'uploading'
+                ? `正在上传 ${task.progress}%`
+                : task.state === 'ready'
+                  ? '已上传，等待按选择顺序插入'
+                  : task.error || '等待上传'
+            }}
+            <button
+              v-if="task.state === 'failed'"
+              type="button"
+              @click="runUpload(task)"
+            >
+              核对并重试
+            </button>
+            <button
+              v-if="task.state === 'ready' && task.anchor.valid === false"
+              type="button"
+              @click="selectUploadPosition(task)"
+            >
+              上传完成，在当前位置插入
+            </button>
+            <button
+              v-if="task.state === 'failed' || task.state === 'ready'"
+              type="button"
+              @click="cancelUpload(task)"
+            >
+              取消插入
+            </button>
+          </p>
+        </div>
+        <TemplatePicker
+          v-if="showTemplates"
+          :content="content"
+          :allow-apply="!record"
+          @apply="applyWritingTemplate"
+          @close="showTemplates = false"
+        />
+        <AssetPicker
+          v-if="showAssets"
+          :kinds="['audio', 'video', 'pdf']"
+          @select="insertAsset"
+        />
+      </div>
+      <div
+        :class="[
+          'editor-canvas-grid',
+          `show-${mobilePanel}`,
+          {
+            'has-preview': showPreview,
+            'compact-editor': kind === 'moment' || kind === 'link',
+          },
+        ]"
+      >
+        <section class="source-panel">
+          <fieldset
+            class="source-panel-inner"
+            :disabled="busy || pluginDisabled || !!recovery"
+          >
+            <label class="title-field">
+              <span class="title-field-caption">{{
+                kind === 'link'
+                  ? '网站名称'
+                  : kind === 'album'
+                    ? '相册名称'
+                    : kind === 'moment'
+                      ? '瞬间标题'
+                      : '标题'
+              }}</span>
+              <input
+                v-model="content.title"
+                maxlength="240"
+                :placeholder="
+                  kind === 'link'
+                    ? '朋友的网站叫什么'
+                    : kind === 'album'
+                      ? '为这组照片取个名字'
+                      : kind === 'moment'
+                        ? '用一句话记下此刻'
+                        : '给这篇内容起个标题'
+                "
+                :aria-invalid="!!fieldErrors.title"
+                :aria-describedby="
+                  fieldErrors.title ? 'title-error' : undefined
+                "
+              />
+              <small
+                id="title-error"
+                v-if="fieldErrors.title"
+                class="field-error"
+                >{{ fieldErrors.title }}</small
+              >
+            </label>
+            <div class="editor-quick-tools">
+              <button type="button" @click="toggleMedia">
+                {{ showMedia ? '收起图片' : '插入图片' }}
+              </button>
+              <button type="button" @click="toggleAssets">
+                {{ showAssets ? '收起附件' : '插入附件' }}
+              </button>
+              <button type="button" @click="showTemplates = !showTemplates">
+                {{ showTemplates ? '收起模板' : '写作模板' }}
+              </button>
+              <span style="flex: 1" />
+              <button type="button" @click="downloadDraft">下载正文</button>
+              <button
+                v-if="kind === 'post' && permissions.manageSite"
+                type="button"
+                :disabled="
+                  !record ||
+                  dirty ||
+                  !ai?.enabled ||
+                  !ai.configured ||
+                  (!!aiJob && ['queued', 'running'].includes(aiJob.state))
+                "
+                @click="summarize"
+              >
+                生成阅读摘要
+              </button>
+            </div>
+            <component
+              :is="
+                editorMode === 'visual' && content.format === 'markdown'
+                  ? VisualEditor
+                  : CodeEditor
+              "
+              ref="editor"
+              v-model="content.body"
+              :format="content.format"
+              :disabled="busy || pluginDisabled || !!recovery"
+              @upload="uploadFiles"
+              @composition="composing = $event"
+              @source="switchEditor('source', $event)"
+              @ready="editorReady"
+              @failed="editorSwitching = false"
+            />
+            <div class="editor-canvas-footer">
+              <span>{{ content.body.length.toLocaleString() }} 字符</span>
+              <span>{{
+                editorMode === 'visual' && content.format === 'markdown'
+                  ? '段首输入 / 可插入内容'
+                  : '支持 Markdown、代码与公式'
+              }}</span>
+            </div>
+          </fieldset>
+        </section>
+        <Preview
+          v-if="showPreview || mobilePanel === 'preview'"
+          :body="content.body"
+          :format="content.format"
+          :title="content.title"
+        />
+      </div>
+    </div>
+    <aside v-show="inspectorOpen" class="editor-inspector" aria-label="内容属性">
+      <h2 class="inspector-heading">
+        {{ meta.singular }}属性
+      </h2>
+      <fieldset
+        class="inspector-block"
+        :disabled="busy || pluginDisabled || !!recovery"
+      >
+        <label
           >公开路径<input
             v-model="content.path"
+            class="mono"
             placeholder="/archives/my-post"
             :aria-invalid="!!fieldErrors.path"
             :aria-describedby="fieldErrors.path ? 'path-error' : undefined"
@@ -1610,217 +1834,51 @@ onBeforeUnmount(() => {
             class="field-error"
             >{{ fieldErrors.path }}</small
           ></label
-        ><label
+        >
+        <label
           >正文格式<select v-model="content.format">
             <option value="markdown">Markdown</option>
             <option value="html">HTML 原稿</option>
           </select></label
         >
-      </div>
-      <p v-if="content.format === 'html'" class="notice">
-        保留 HTML
-        原稿编辑，切换格式不会自动转换正文。保存会创建新版本，旧版本可从修订记录恢复。
-      </p>
-      <StorageSelect
-        v-model="uploadStoragePolicyId"
-        kind="image"
-        label="新图片保存到"
-        :disabled="uploads.some((task) => task.state === 'uploading')"
-        @ready="uploadStorageReady = $event"
-      />
-      <div class="editor-tools">
-        <div class="editor-mode" role="group" aria-label="正文编辑模式">
-          <button
-            type="button"
-            :aria-pressed="editorMode === 'visual'"
-            :disabled="
-              content.format !== 'markdown' || composing || editorSwitching
-            "
-            @click="switchEditor('visual')"
-          >
-            可视化</button
-          ><button
-            type="button"
-            :aria-pressed="editorMode === 'source'"
-            :disabled="composing || editorSwitching"
-            @click="switchEditor('source')"
-          >
-            源码
-          </button>
-        </div>
-        <button type="button" @click="showTemplates = !showTemplates">
-          {{ showTemplates ? '收起模板' : '写作模板' }}
-        </button>
-        <button type="button" @click="toggleAssets">
-          {{ showAssets ? '收起附件' : '插入音视频或附件' }}
-        </button>
-        <button type="button" @click="toggleMedia">
-          {{ showMedia ? '收起媒体' : '插入图片' }}</button><button
-          type="button"
-          @click="downloadDraft"
-        >
-          下载正文</button
-        ><button
-          v-if="kind === 'post' && permissions.manageSite"
-          type="button"
-          :disabled="
-            !record ||
-            dirty ||
-            !ai?.enabled ||
-            !ai.configured ||
-            (!!aiJob && ['queued', 'running'].includes(aiJob.state))
-          "
-          @click="summarize"
-        >
-          生成阅读摘要
-        </button>
-        <div class="mobile-tabs" aria-label="编辑视图">
-          <button
-            type="button"
-            :aria-pressed="mobilePanel === 'edit'"
-            @click="mobilePanel = 'edit'"
-          >
-            编辑</button
-          ><button
-            type="button"
-            :aria-pressed="mobilePanel === 'preview'"
-            @click="mobilePanel = 'preview'"
-          >
-            预览
-          </button>
-        </div>
-      </div>
-      <div v-if="editorLoadError" class="notice" role="alert">
-        <p>{{ editorLoadError }}</p>
-        <button type="button" @click="downloadContentDraft">
-          下载完整草稿
-        </button>
-        <button type="button" @click="reloadEditorPage">重新加载页面</button>
-      </div>
-      <p
-        v-if="
-          kind === 'post' &&
-          permissions.manageSite &&
-          (!ai?.enabled || !ai.configured)
-        "
-        class="muted"
-      >
-        <RouterLink to="/plugins?plugin=ai">配置 AI 摘要</RouterLink
-        >后，可为已保存的正文生成摘要。
-      </p>
-      <p v-if="aiJob" class="notice" role="status">
-        {{
-          aiJob.state === 'succeeded'
-            ? '摘要已保存为新草稿。读取最新版本后查看，尚未发布。'
-            : aiJob.state === 'failed'
-              ? '摘要未能生成，可在任务记录查看原因。'
-              : '正在为已保存的第 ' +
-                aiRevision +
-                ' 版生成摘要；期间可继续编辑，结果不会覆盖后续修订。'
-        }}
-        <button
-          v-if="aiJob.state === 'succeeded'"
-          type="button"
-          @click="reload"
-        >
-          读取最新版本</button
-        ><RouterLink to="/plugins?tab=jobs&plugin=ai">查看摘要任务</RouterLink>
-      </p>
-      <MediaPicker
-        v-if="showMedia"
-        selectable
-        delegate-uploads
-        v-model:storage-policy-id="uploadStoragePolicyId"
-        @files="selectedFiles"
-        @select="insert"
-      />
-      <div v-if="uploads.length" class="upload-tasks" role="status">
-        <p v-for="task in uploads" :key="task.operationId">
-          {{ task.name }} ·
-          {{
-            task.state === 'uploading'
-              ? `正在上传 ${task.progress}%`
-              : task.state === 'ready'
-                ? '已上传，等待按选择顺序插入'
-                : task.error || '等待上传'
-          }}
-          <button
-            v-if="task.state === 'failed'"
-            type="button"
-            @click="runUpload(task)"
-          >
-            核对并重试</button
-          ><button
-            v-if="task.state === 'ready' && task.anchor.valid === false"
-            type="button"
-            @click="selectUploadPosition(task)"
-          >
-            上传完成，在当前位置插入</button
-          ><button
-            v-if="task.state === 'failed' || task.state === 'ready'"
-            type="button"
-            @click="cancelUpload(task)"
-          >
-            取消插入
-          </button>
-        </p>
-      </div>
-      <TemplatePicker
-        v-if="showTemplates"
-        :content="content"
-        :allow-apply="!record"
-        @apply="applyWritingTemplate"
-        @close="showTemplates = false"
-      />
-      <AssetPicker
-        v-if="showAssets"
-        :kinds="['audio', 'video', 'pdf']"
-        @select="insertAsset"
-      />
-      <div
-        :class="[
-          'editor-grid',
-          `show-${mobilePanel}`,
-          { 'compact-editor': kind === 'moment' || kind === 'link' },
-        ]"
-      >
-        <section class="source-panel">
-          <div class="panel-heading">
-            <span>{{
-              kind === 'link'
-                ? '网站介绍'
-                : kind === 'album'
-                  ? '相册介绍'
-                  : kind === 'moment'
-                    ? '此刻想说'
-                    : '正文'
-            }}</span><span class="muted"
-              >{{ content.body.length.toLocaleString() }} 字符</span
-            >
-          </div>
-          <component
-            :is="
-              editorMode === 'visual' && content.format === 'markdown'
-                ? VisualEditor
-                : CodeEditor
-            "
-            ref="editor"
-            v-model="content.body"
-            :format="content.format"
-            :disabled="busy || pluginDisabled || !!recovery"
-            @upload="uploadFiles"
-            @composition="composing = $event"
-            @source="switchEditor('source', $event)"
-            @ready="editorReady"
-            @failed="editorSwitching = false"
-          />
-        </section>
-        <Preview
-          :body="content.body"
-          :format="content.format"
-          :title="content.title"
+        <StorageSelect
+          v-model="uploadStoragePolicyId"
+          kind="image"
+          label="新图片保存到"
+          :disabled="uploads.some((task) => task.state === 'uploading')"
+          @ready="uploadStorageReady = $event"
         />
-      </div>
+        <ContentFeaturesEditor
+          v-if="content.features"
+          v-model="content.features"
+          :kind="kind"
+          @template="chooseTemplate"
+          :disabled="busy || pluginDisabled"
+        />
+        <small
+          v-if="
+            kind === 'post' &&
+            permissions.manageSite &&
+            (!ai?.enabled || !ai.configured)
+          "
+        >
+          <RouterLink to="/plugins?plugin=ai">配置 AI 摘要</RouterLink
+          >后，可为已保存的正文生成摘要。
+        </small>
+      </fieldset>
+      <PublishReason
+        v-if="record && permissions.override"
+        v-model="publishReason"
+        :disabled="busy || saving"
+        :required="
+          error instanceof ApiFailure && error.code === 'OVERRIDE_REASON_REQUIRED'
+        "
+      />
+      <p v-if="record && session?.role === 'editor'" class="muted" style="font-size: 12px">
+        发布所选修订前须通过审核。<RouterLink to="/reviews"
+          >查看投稿审核</RouterLink
+        >
+      </p>
       <details class="settings-section">
         <summary>搜索展示</summary>
         <div class="form-grid">
@@ -1834,8 +1892,9 @@ onBeforeUnmount(() => {
                   ...seo,
                   title: ($event.target as HTMLInputElement).value,
                 }
-              " /></label
-          ><label
+              "
+          /></label>
+          <label
             >规范网址<input
               :value="seo.canonical"
               type="url"
@@ -1845,8 +1904,9 @@ onBeforeUnmount(() => {
                   ...seo,
                   canonical: ($event.target as HTMLInputElement).value,
                 }
-              " /></label
-          ><label class="full-width"
+              "
+          /></label>
+          <label
             >搜索描述<textarea
               :value="seo.description"
               maxlength="1000"
@@ -1858,8 +1918,8 @@ onBeforeUnmount(() => {
                   description: ($event.target as HTMLTextAreaElement).value,
                 }
               "
-            /></label
-          ><label class="checkbox-label"
+          /></label>
+          <label class="checkbox-label"
             ><input
               :checked="seo.noindex"
               type="checkbox"
@@ -1872,40 +1932,41 @@ onBeforeUnmount(() => {
             />请求搜索引擎不收录此内容</label
           >
         </div>
-        <small
-          >保存并发布所选版本后生效；不收录设置不会限制读者直接访问。</small
-        >
+        <small>保存并发布后生效；不影响读者直接访问。</small>
       </details>
       <details class="settings-section">
         <summary>内容信息</summary>
         <div class="form-grid">
-          <label class="full-width"
+          <label
             >摘要<textarea
               v-model="content.excerpt"
               rows="3"
               maxlength="1000"
-            /></label
-          ><label
+          /></label>
+          <label
             >分类<input
               v-model="categories"
-              placeholder="多个分类以逗号分隔" /></label
-          ><label
-            >标签<input
-              v-model="tags"
-              placeholder="多个标签以逗号分隔" /></label
-          ><label class="full-width"
+              placeholder="多个分类以逗号分隔"
+          /></label>
+          <label
+            >标签<input v-model="tags" placeholder="多个标签以逗号分隔"
+          /></label>
+          <label
             >封面图片地址<input
               v-model="content.cover"
               type="url"
-              placeholder="https://" /></label
-          ><label
+              placeholder="https://"
+          /></label>
+          <label
             >显示发布时间<input
               v-model="publishDate"
               type="datetime-local"
-            /><small>留空时使用首次发布时间；不会定时发布。</small></label
-          ><label
-            >内容许可<input v-model="content.license" maxlength="200" /></label
-          ><label class="checkbox-label"
+            /><small>留空使用首次发布时间；不会定时发布。</small></label
+          >
+          <label
+            >内容许可<input v-model="content.license" maxlength="200"
+          /></label>
+          <label class="checkbox-label"
             ><input
               v-model="content.commentEnabled"
               type="checkbox"
@@ -1913,157 +1974,152 @@ onBeforeUnmount(() => {
           >
         </div>
       </details>
-    </fieldset>
-    <SchedulePublish
-      v-if="record && permissions.publish"
-      :content-id="record.id"
-      :revision="chosenRevision"
-      :disabled="busy || saving || record.withdrawn || pluginDisabled"
-    />
-    <details v-if="record" class="settings-section">
-      <summary>
-        {{ session?.role === 'author' ? '修订记录' : '修订记录与发布版本' }}
-      </summary>
-      <p v-if="permissions.publish" class="muted">
-        选择一个已保存版本用于发布，或把历史内容载入编辑器后继续修改。
-      </p>
-      <div class="field-row">
-        <label
-          >对比起点<select v-model.number="compareFrom">
-            <option
-              v-for="r in revisions"
-              :key="r.revision"
-              :value="r.revision"
-            >
-              版本 {{ r.revision }}
-            </option>
-          </select></label
-        ><label
-          >对比终点<select v-model.number="compareTo">
-            <option :value="0">当前编辑内容</option>
-            <option
-              v-for="r in revisions"
-              :key="r.revision"
-              :value="r.revision"
-            >
-              版本 {{ r.revision }}
-            </option>
-          </select></label
-        >
-      </div>
-      <div v-if="comparison" class="revision-comparison">
-        <p v-if="!comparison.bodyChanged && !comparison.fields.length">
-          正文与内容信息相同。
+      <SchedulePublish
+        v-if="record && permissions.publish"
+        :content-id="record.id"
+        :revision="chosenRevision"
+        :disabled="busy || saving || record.withdrawn || pluginDisabled"
+      />
+      <details v-if="record" class="settings-section">
+        <summary>
+          {{ session?.role === 'author' ? '修订记录' : '修订记录与发布版本' }}
+        </summary>
+        <p v-if="permissions.publish" class="muted" style="font-size: 12px">
+          选择一个已保存版本用于发布，或把历史内容载入编辑器。
         </p>
-        <template v-if="comparison.bodyChanged"
-          ><p>正文从第 {{ comparison.startLine }} 行开始变化</p>
-          <div class="compare-body">
-            <section>
-              <h3>修改前</h3>
-              <pre>{{ comparison.before.slice(0, 30000) || '（空）' }}</pre>
-            </section>
-            <section>
-              <h3>修改后</h3>
-              <pre>{{ comparison.after.slice(0, 30000) || '（空）' }}</pre>
-            </section>
-          </div>
-          <p
-            v-if="
-              comparison.before.length > 30000 ||
-              comparison.after.length > 30000
-            "
+        <div class="field-row">
+          <label
+            >对比起点<select v-model.number="compareFrom">
+              <option
+                v-for="r in revisions"
+                :key="r.revision"
+                :value="r.revision"
+              >
+                版本 {{ r.revision }}
+              </option>
+            </select></label
           >
-            此处显示前 30000 字符，可载入对应版本查看完整正文。
-          </p></template
-        >
-        <table v-if="comparison.fields.length">
-          <thead>
-            <tr>
-              <th>内容信息</th>
-              <th>修改前</th>
-              <th>修改后</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="field in comparison.fields" :key="field.path">
-              <th>{{ metadataLabel(field.path) }}</th>
-              <td>{{ field.before }}</td>
-              <td>{{ field.after }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <div class="revision-list">
-        <div
-          v-for="revision in revisions"
-          :key="revision.revision"
-          class="revision-row"
-        >
-          <label class="checkbox-label"
-            ><input
-              v-if="permissions.publish"
-              v-model.number="chosenRevision"
-              type="radio"
-              name="revision"
-              :disabled="busy"
-              :value="revision.revision"
-            />版本 {{ revision.revision }} · {{ dateText(revision.createdAt) }}
-            <span v-if="record.publishedRevision === revision.revision"
-              >（上次选定）</span
-            ></label
+          <label
+            >对比终点<select v-model.number="compareTo">
+              <option :value="0">当前编辑内容</option>
+              <option
+                v-for="r in revisions"
+                :key="r.revision"
+                :value="r.revision"
+              >
+                版本 {{ r.revision }}
+              </option>
+            </select></label
           >
-          <div class="actions">
-            <button
-              @click="
-                historical =
-                  historical === revision.content ? null : revision.content
-              "
+        </div>
+        <div v-if="comparison" class="revision-comparison">
+          <p v-if="!comparison.bodyChanged && !comparison.fields.length">
+            正文与内容信息相同。
+          </p>
+          <template v-if="comparison.bodyChanged">
+            <p>正文从第 {{ comparison.startLine }} 行开始变化</p>
+            <div class="compare-body">
+              <section>
+                <h3>修改前</h3>
+                <pre>{{ comparison.before.slice(0, 30000) || '（空）' }}</pre>
+              </section>
+              <section>
+                <h3>修改后</h3>
+                <pre>{{ comparison.after.slice(0, 30000) || '（空）' }}</pre>
+              </section>
+            </div>
+          </template>
+          <table v-if="comparison.fields.length">
+            <thead>
+              <tr>
+                <th>字段</th>
+                <th>修改前</th>
+                <th>修改后</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="field in comparison.fields" :key="field.path">
+                <th>{{ metadataLabel(field.path) }}</th>
+                <td>{{ field.before }}</td>
+                <td>{{ field.after }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="revision-list">
+          <div
+            v-for="revision in revisions"
+            :key="revision.revision"
+            class="revision-row"
+          >
+            <label class="checkbox-label"
+              ><input
+                v-if="permissions.publish"
+                v-model.number="chosenRevision"
+                type="radio"
+                name="revision"
+                :disabled="busy"
+                :value="revision.revision"
+              />版本 {{ revision.revision }} ·
+              {{ dateText(revision.createdAt) }}
+              <span v-if="record.publishedRevision === revision.revision"
+                >（已发布）</span
+              ></label
             >
-              查看正文</button
-            ><button @click="restore(revision)" :disabled="busy">
-              载入编辑
-            </button>
+            <div class="actions">
+              <button
+                style="min-height: 26px; padding: 0 8px; font-size: 12px"
+                @click="
+                  historical =
+                    historical === revision.content ? null : revision.content
+                "
+              >
+                查看正文
+              </button>
+              <button
+                style="min-height: 26px; padding: 0 8px; font-size: 12px"
+                @click="restore(revision)"
+                :disabled="busy"
+              >
+                载入编辑
+              </button>
+            </div>
           </div>
         </div>
-      </div>
-      <Preview
-        v-if="historical"
-        :body="historical.body"
-        :format="historical.format"
-        :title="historical.title"
-      />
-      <details>
-        <summary>内容标识</summary>
-        <code>{{ record.id }}</code>
+        <Preview
+          v-if="historical"
+          :body="historical.body"
+          :format="historical.format"
+          :title="historical.title"
+        />
+        <details>
+          <summary>内容标识</summary>
+          <code>{{ record.id }}</code>
+        </details>
       </details>
-    </details>
-    <div
-      v-if="
-        permissions.manageSite &&
-        record?.publishedRevision !== null &&
-        record &&
-        !record.withdrawn
-      "
-      class="withdraw-area"
-    >
-      <button class="danger-text" @click="withdraw" :disabled="busy || saving">
-        撤回公开内容
-      </button>
-    </div>
-  </template>
+      <div
+        v-if="
+          permissions.manageSite &&
+          record?.publishedRevision !== null &&
+          record &&
+          !record.withdrawn
+        "
+        class="withdraw-area"
+      >
+        <button
+          class="danger-text"
+          style="width: 100%"
+          @click="withdraw"
+          :disabled="busy || saving"
+        >
+          撤回公开内容
+        </button>
+      </div>
+    </aside>
+  </div>
 </template>
 
 <style scoped>
-.editor-mode {
-  display: flex;
-  gap: 0.2rem;
-}
-.editor-mode button[aria-pressed='true'] {
-  background: var(--accent, #286044);
-  color: white;
-  border-color: var(--accent, #286044);
-}
-
 .compare-body {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2074,7 +2130,8 @@ onBeforeUnmount(() => {
   overflow-wrap: anywhere;
   max-height: 28rem;
   overflow: auto;
-  background: var(--surface, #f5f6f3);
+  background: var(--surface-subtle);
+  border-radius: var(--radius-sm);
   padding: 1rem;
 }
 .revision-comparison td {
@@ -2088,6 +2145,362 @@ onBeforeUnmount(() => {
 @media (max-width: 700px) {
   .compare-body {
     grid-template-columns: 1fr;
+  }
+}
+</style>
+<style>
+@layer components {
+  .editor-topbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 52px;
+    padding: 8px 20px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+    flex-wrap: wrap;
+  }
+  .editor-topbar-left,
+  .editor-topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+  .editor-divider {
+    width: 1px;
+    height: 16px;
+    background: var(--line);
+    flex: none;
+  }
+  .save-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--text-xs);
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .save-state::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: var(--radius-full);
+    background: #a1a1aa;
+  }
+  .save-state[data-state='saved']::before {
+    background: var(--success-dot);
+  }
+  .save-state[data-state='dirty']::before,
+  .save-state[data-state='conflict']::before,
+  .save-state[data-state='paused']::before,
+  .save-state[data-state='incomplete']::before {
+    background: var(--warning-dot);
+  }
+  .save-state[data-state='saving']::before,
+  .save-state[data-state='busy']::before {
+    background: var(--info-dot);
+  }
+  .editor-banners {
+    padding: 0 20px;
+    background: var(--canvas);
+  }
+  .editor-banners > .notice {
+    margin: 10px 0 0;
+  }
+  .recovery-strip {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 8px 20px;
+    background: var(--warning-soft);
+    border-bottom: 1px solid var(--warning-line);
+    color: var(--warning-ink);
+    font-size: var(--text-xs);
+  }
+  .recovery-strip select {
+    width: auto;
+    min-width: 220px;
+    max-width: 420px;
+    min-height: 28px;
+    padding: 2px 8px;
+    font-size: var(--text-xs);
+    border-color: #fcd34d;
+  }
+  .recovery-strip .actions {
+    margin-left: auto;
+    gap: 6px;
+  }
+  .recovery-strip button {
+    min-height: 26px;
+    padding: 0 9px;
+    font-size: var(--text-xs);
+  }
+  .editor-shell {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 300px;
+    min-height: calc(100dvh - 52px);
+    background: var(--surface);
+  }
+  .editor-shell.inspector-closed {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .editor-main {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--surface);
+  }
+  .editor-canvas-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    flex: 1;
+    min-width: 0;
+  }
+  .editor-canvas-grid.has-preview {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .source-panel,
+  .preview-panel {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .source-panel-inner {
+    width: 100%;
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 28px clamp(20px, 4vw, 44px) 48px;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+  .has-preview .source-panel {
+    border-right: 1px solid var(--line);
+  }
+  .has-preview .source-panel-inner {
+    max-width: none;
+    padding: 24px 24px 40px;
+  }
+  .title-field {
+    gap: 4px;
+    margin-bottom: 14px;
+  }
+  .title-field-caption {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .title-field input {
+    border: 0 !important;
+    box-shadow: none !important;
+    padding: 4px 0 !important;
+    background: transparent !important;
+    font-family: var(--font-serif);
+    font-size: var(--text-title);
+    font-weight: 650;
+    line-height: 1.3;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+  }
+  .title-field input::placeholder {
+    color: #a8a8a2;
+  }
+  .editor-quick-tools {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px 0 14px;
+    margin-bottom: 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  .editor-quick-tools button {
+    min-height: 28px;
+    padding: 0 9px;
+    font-size: var(--text-xs);
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+    color: var(--ink-secondary);
+  }
+  .editor-quick-tools button:hover:not(:disabled) {
+    background: var(--surface-subtle);
+    color: var(--ink);
+  }
+  .editor-canvas-footer {
+    margin-top: auto;
+    padding-top: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: var(--text-xs);
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .editor-inspector {
+    border-left: 1px solid var(--line);
+    background: var(--surface-sidebar);
+    padding: 18px 16px 36px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+  }
+  .inspector-heading {
+    font-size: var(--text-xs);
+    font-weight: 600;
+    color: var(--ink-secondary);
+    letter-spacing: 0.02em;
+    margin: 0;
+  }
+  .inspector-block {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .inspector-block .field-row {
+    flex-direction: column;
+    align-items: stretch;
+    margin-top: 0;
+    gap: 12px;
+  }
+  .inspector-block input,
+  .inspector-block select,
+  .inspector-block textarea {
+    min-height: 32px;
+    font-size: var(--text-sm);
+  }
+  .inspector-block label {
+    font-size: var(--text-xs);
+  }
+  .editor-inspector .settings-section {
+    margin-top: 0;
+    padding-top: 2px;
+  }
+  .editor-inspector .settings-section > summary {
+    font-size: var(--text-xs);
+    font-weight: 600;
+    min-height: 34px;
+  }
+  .editor-inspector .form-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .preview-panel {
+    background: #fdfcfa;
+  }
+  .panel-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 38px;
+    padding: 6px 16px;
+    border-bottom: 1px solid var(--line);
+    font-size: var(--text-xs);
+    font-weight: 500;
+    color: var(--muted);
+    background: var(--surface-sidebar);
+    gap: 10px;
+  }
+  .preview-panel iframe {
+    border: 0;
+    width: 100%;
+    min-height: 620px;
+    flex: 1;
+    background: #fff;
+  }
+  .preview-panel .notice {
+    margin: 12px;
+  }
+  .preview-panel > button {
+    align-self: flex-start;
+    margin: 0 12px 12px;
+  }
+  .preview-warnings {
+    padding: 0 16px;
+    border-bottom: 1px solid var(--line);
+    font-size: var(--text-xs);
+  }
+  .code-editor {
+    min-height: 520px;
+    height: 62vh;
+    overflow: auto;
+    min-width: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+  }
+  .cm-focused {
+    outline: none !important;
+  }
+  .code-editor:focus-within {
+    outline: 2px solid var(--focus);
+    outline-offset: -1px;
+  }
+  .revision-row {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .revision-list {
+    margin-bottom: 12px;
+  }
+  .withdraw-area {
+    padding-top: 14px;
+    margin-top: 6px;
+    border-top: 1px solid var(--line);
+  }
+  .compact-editor .code-editor {
+    height: 300px;
+    min-height: 300px;
+  }
+  .compact-editor .preview-panel iframe {
+    min-height: 300px;
+  }
+}
+@layer responsive {
+  @media (max-width: 1100px) {
+    .editor-shell {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .editor-inspector {
+      border-left: 0;
+      border-top: 1px solid var(--line);
+    }
+  }
+  @media (max-width: 760px) {
+    .editor-topbar {
+      padding: 8px 12px;
+    }
+    .editor-canvas-grid.has-preview {
+      display: block;
+    }
+    .editor-canvas-grid.show-edit > .preview-panel {
+      display: none;
+    }
+    .editor-canvas-grid.show-preview > .source-panel {
+      display: none;
+    }
+    .editor-quick-tools button {
+      min-height: 44px;
+    }
+    .title-field input {
+      font-size: 24px;
+    }
+    .recovery-strip .actions {
+      margin-left: 0;
+    }
   }
 }
 </style>

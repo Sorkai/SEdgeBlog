@@ -1,9 +1,9 @@
 {
   "chunks": {
     "index*": {
-      "raw": 130000,
-      "gzip": 50000,
-      "note": "Eager admin entry: router, app shell and the shared component kit every route needs."
+      "raw": 140000,
+      "gzip": 52000,
+      "note": "Eager admin entry: router, app shell, grouped sidebar/settings subnav, core SVG icons and login card. 2026-12-20: bumped from 130000/50000 for the Ink & Paper Desk visual redesign (core icon set and refined shell)."
     },
     "src-*": {
       "raw": 130000,
@@ -52,8 +52,8 @@
     "note": "Ceiling for every other route chunk, so a new oversized lazy chunk cannot slip past the named budgets."
   },
   "total": {
-    "raw": 148000,
-    "gzip": 54000,
-    "note": "Everything downloaded before the first route renders: the entry chunk, its static imports and their CSS."
+    "raw": 165000,
+    "gzip": 58000,
+    "note": "Everything downloaded before the first route renders: the entry chunk, its static imports and their CSS. 2026-12-20: bumped from 148000/54000 for the Ink & Paper Desk design tokens, semantic callouts/status badges, segmented controls and dual-density responsive rules."
   }
 }

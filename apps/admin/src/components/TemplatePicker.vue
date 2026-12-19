@@ -348,7 +348,7 @@ onMounted(() => {
 </template>
 <style scoped>
 .template-picker {
-  border-block: 1px solid var(--line, #dce2dc);
+  border-block: 1px solid var(--line);
   padding: 1rem 0;
   margin: 0.75rem 0;
 }
@@ -375,7 +375,7 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 0.8rem;
-  border-top: 1px solid var(--line, #dce2dc);
+  border-top: 1px solid var(--line);
   padding: 0.65rem 0;
 }
 .template-list li > button {
@@ -388,10 +388,11 @@ onMounted(() => {
   min-width: 0;
 }
 .template-list li > button[aria-pressed='true'] {
-  background: var(--accent-soft, #e9f0e8);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
 }
 .template-list span {
-  color: var(--muted, #59675d);
+  color: var(--muted);
   font-size: 0.88rem;
 }
 .template-edit {

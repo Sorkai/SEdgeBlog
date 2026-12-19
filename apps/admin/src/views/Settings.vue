@@ -300,7 +300,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload));
               name: '',
               parent: '',
               description: '',
-              color: '#236957',
+              color: '#1d4ed8',
             })
           "
         >

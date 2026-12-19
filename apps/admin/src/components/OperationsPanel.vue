@@ -273,7 +273,7 @@ async function act(kind: string, id?: string) {
 <style scoped>
 .operations-panel section {
   margin-top: 1.6rem;
-  border-top: 1px solid var(--line, #d8ded9);
+  border-top: 1px solid var(--line);
   padding-top: 1rem;
 }
 .operations-panel h2 {
@@ -286,9 +286,11 @@ async function act(kind: string, id?: string) {
   flex-wrap: wrap;
   gap: 0.6rem;
 }
-.operations-panel button,
-.operations-panel input[type='number'] {
-  min-height: 44px;
+@media (max-width: 760px) {
+  .operations-panel button,
+  .operations-panel input[type='number'] {
+    min-height: 44px;
+  }
 }
 .settings-fields {
   display: flex;
@@ -319,7 +321,7 @@ async function act(kind: string, id?: string) {
   justify-content: space-between;
   gap: 1rem;
   padding: 0.8rem 0;
-  border-bottom: 1px solid var(--line, #d8ded9);
+  border-bottom: 1px solid var(--line);
 }
 .alerts p {
   margin: 0.35rem 0;
@@ -329,7 +331,7 @@ async function act(kind: string, id?: string) {
 }
 .muted,
 small {
-  color: var(--muted, #59665c);
+  color: var(--muted);
 }
 small {
   display: block;
@@ -347,13 +349,13 @@ th,
 td {
   text-align: left;
   padding: 0.85rem 0.65rem;
-  border-bottom: 1px solid var(--line, #d8ded9);
+  border-bottom: 1px solid var(--line);
   vertical-align: top;
 }
 .backup-error {
   max-width: 24rem;
   font-size: 0.875rem;
-  color: var(--danger, #a13228);
+  color: var(--danger);
 }
 summary {
   cursor: pointer;

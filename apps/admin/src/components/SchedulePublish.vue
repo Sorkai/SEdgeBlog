@@ -335,7 +335,7 @@ async function action(
 </template>
 <style scoped>
 .schedule {
-  border-top: 1px solid var(--line, #d8ded9);
+  border-top: 1px solid var(--line);
   margin-top: 1.5rem;
   padding-top: 1rem;
 }
@@ -377,7 +377,7 @@ async function action(
   padding: 0;
 }
 .schedule-list li {
-  border-top: 1px solid var(--line, #d8ded9);
+  border-top: 1px solid var(--line);
   padding: 0.85rem 0;
   display: flex;
   justify-content: space-between;
@@ -388,10 +388,10 @@ async function action(
   margin-top: 0.3rem;
 }
 .error {
-  color: var(--danger, #a13228);
+  color: var(--danger);
 }
 .muted {
-  color: var(--muted, #59665c);
+  color: var(--muted);
   font-size: 0.875rem;
 }
 .schedule-list button {

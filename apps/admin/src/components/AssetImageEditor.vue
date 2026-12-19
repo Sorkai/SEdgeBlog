@@ -268,7 +268,8 @@ watch(recipe, draw, { deep: true, flush: 'post' });
   flex-wrap: wrap;
 }
 .canvas-wrap {
-  background: var(--bg);
+  background: var(--surface-subtle);
+  border-radius: var(--radius-sm);
   padding: 0.5rem;
   text-align: center;
   margin: 1rem 0;
@@ -306,8 +307,10 @@ fieldset {
 h3 {
   margin: 0;
 }
-button {
-  min-height: 44px;
+@media (max-width: 760px) {
+  button {
+    min-height: 44px;
+  }
 }
 @media (max-width: 600px) {
   .fields {

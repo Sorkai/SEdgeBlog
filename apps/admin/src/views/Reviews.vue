@@ -258,18 +258,22 @@ onMounted(load);
   padding: 0;
 }
 .review-list li {
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--line);
 }
 .review-list button {
   display: grid;
-  gap: 8px;
+  gap: 6px;
   width: 100%;
   text-align: left;
   border: 0;
-  padding: 18px 8px;
+  background: transparent;
+  box-shadow: none;
+  border-radius: var(--radius-sm);
+  padding: 14px 10px;
 }
 .review-list button[aria-current] {
-  background: var(--surface-soft);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
 }
 .review-list span,
 time {

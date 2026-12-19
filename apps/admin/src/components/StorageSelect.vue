@@ -151,7 +151,7 @@ onUnmounted(() => {
 }
 select {
   width: 100%;
-  min-height: 44px;
+  min-height: var(--control-input);
 }
 .storage-hint {
   margin: 0;

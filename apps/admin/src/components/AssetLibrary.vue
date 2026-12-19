@@ -825,6 +825,7 @@ td small,
 }
 .asset-detail {
   border: 1px solid var(--line);
+  border-radius: var(--radius-md);
   padding: 1.2rem;
   margin-top: 1.2rem;
 }
@@ -902,8 +903,10 @@ td small,
   overflow: hidden;
   clip: rect(0, 0, 0, 0);
 }
-button {
-  min-height: 44px;
+@media (max-width: 760px) {
+  button {
+    min-height: 44px;
+  }
 }
 @media (max-width: 650px) {
   th:nth-child(4),

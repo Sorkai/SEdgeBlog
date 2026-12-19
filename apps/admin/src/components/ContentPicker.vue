@@ -75,3 +75,10 @@ onMounted(() => loadContentChoices());
     </button>
   </div>
 </template>
+<style scoped>
+.content-picker > input,
+.content-picker > select {
+  width: 100%;
+  margin-top: 6px;
+}
+</style>

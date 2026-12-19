@@ -539,6 +539,27 @@ watch(
   </section>
 </template>
 <style scoped>
+.upload-control {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 400px;
+}
+.upload-control input[type='file'] {
+  padding: 5px;
+  min-height: 40px;
+  font-size: var(--text-xs);
+}
+.upload-control input::file-selector-button {
+  background: var(--action);
+  color: var(--action-ink);
+  border: 0;
+  border-radius: 4px;
+  padding: 6px 10px;
+  margin-right: 10px;
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
 .media-library {
   min-width: 0;
 }
@@ -593,7 +614,7 @@ watch(
   position: relative;
   min-width: 0;
   padding: 0.6rem;
-  border: 1px solid var(--border, #ddd);
+  border: 1px solid var(--line);
   border-radius: 6px;
   display: flex;
   flex-direction: column;
@@ -607,7 +628,7 @@ watch(
   top: 1rem;
   left: 1rem;
   z-index: 1;
-  background: var(--surface, #fff);
+  background: var(--surface);
   padding: 0.25rem;
   display: flex;
 }
@@ -617,7 +638,7 @@ watch(
   border-radius: 3px;
   width: 100%;
   overflow: hidden;
-  background: var(--surface-soft, #eee);
+  background: var(--surface-subtle);
 }
 .image-preview img {
   width: 100%;
@@ -634,7 +655,7 @@ watch(
   font-size: 0.85rem;
 }
 .upload-queue {
-  border-block: 1px solid var(--border, #ddd);
+  border-block: 1px solid var(--line);
   padding: 1rem 0;
 }
 .upload-queue ul {
@@ -646,7 +667,7 @@ watch(
   gap: 1rem;
   justify-content: space-between;
   padding: 0.7rem 0;
-  border-top: 1px solid var(--border, #ddd);
+  border-top: 1px solid var(--line);
 }
 .upload-queue p {
   margin: 0.3rem 0;
@@ -665,7 +686,7 @@ watch(
   margin: 1rem 0;
 }
 .media-detail {
-  border-top: 2px solid var(--border, #ddd);
+  border-top: 1px solid var(--line-strong);
   padding-top: 1rem;
   margin-top: 1rem;
 }

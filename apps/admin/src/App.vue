@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ref, onMounted, watch } from 'vue';
+import { ref, computed, onMounted, watch } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { api, send, session, ApiFailure } from './api';
 import Login from './components/Login.vue';
 import ErrorMessage from './components/ErrorMessage.vue';
 import ConfirmDialog from './components/ConfirmDialog.vue';
+import Icon from './components/Icon.vue';
 import { confirmAction } from './confirmation';
 import { pageLoadFailed } from './page-loading';
 const router = useRouter(),
@@ -13,6 +14,128 @@ const loading = ref(true),
   entered = ref(false),
   busy = ref(false),
   error = ref<unknown>(null);
+const SETTINGS_PATHS = [
+  '/settings',
+  '/plugins',
+  '/storage',
+  '/backups',
+  '/updates',
+  '/operations',
+  '/accounts',
+  '/ai',
+  '/security',
+];
+const role = computed(() => session.value?.role || '');
+const isSiteManager = computed(() => ['owner', 'admin'].includes(role.value));
+const isOwner = computed(() => role.value === 'owner');
+const roleLabels: Record<string, string> = {
+  owner: '所有者',
+  admin: '管理员',
+  editor: '编辑',
+  author: '作者',
+};
+const roleLabel = computed(() => roleLabels[role.value] || '成员');
+const isSettingsRoute = computed(() =>
+  SETTINGS_PATHS.some((p) => route.path === p || route.path.startsWith(p + '/')),
+);
+const isEditorRoute = computed(() =>
+  /^\/(posts|pages|links|moments|albums)\/[^/]+$/.test(route.path),
+);
+const avatarLetter = computed(() =>
+  (session.value?.username || 'S').slice(0, 1).toUpperCase(),
+);
+const navGroups = [
+  {
+    label: '创作',
+    items: [
+      { to: '/posts', text: '文章', icon: 'post', match: '/posts' },
+      { to: '/pages', text: '独立页面', icon: 'page', match: '/pages' },
+      { to: '/moments', text: '瞬间', icon: 'moment', match: '/moments' },
+      { to: '/albums', text: '相册', icon: 'album', match: '/albums' },
+      { to: '/links', text: '友链', icon: 'link', match: '/links' },
+      { to: '/media', text: '媒体', icon: 'media' },
+    ],
+  },
+  {
+    label: '运营',
+    items: [
+      { to: '/comments', text: '留言审核', icon: 'comment', nonAuthor: true },
+      { to: '/reviews', text: '投稿审核', icon: 'review' },
+      { to: '/analytics', text: '访问统计', icon: 'chart' },
+      { to: '/feeds', text: '订阅源', icon: 'rss', manager: true },
+    ],
+  },
+  {
+    label: '站点',
+    items: [
+      { to: '/themes', text: '主题与外观', icon: 'theme', manager: true },
+      { to: '/releases', text: '发布记录', icon: 'release', nonAuthor: true },
+      { to: '/settings', text: '设置与系统', icon: 'settings', settings: true },
+    ],
+  },
+] as const;
+const visibleNav = computed(() =>
+  navGroups.map((g) => ({
+    label: g.label,
+    items: g.items.filter((item) => {
+      if ('manager' in item && item.manager && !isSiteManager.value) return false;
+      if ('nonAuthor' in item && item.nonAuthor && role.value === 'author')
+        return false;
+      return true;
+    }),
+  })),
+);
+const settingsGroups = [
+  {
+    label: '常规',
+    manager: true,
+    items: [
+      { to: '/settings', text: '站点设置', exact: true },
+      { to: '/plugins', text: '扩展功能' },
+      { to: '/settings/search-push', text: '搜索推送' },
+    ],
+  },
+  {
+    label: '资产与数据',
+    manager: true,
+    items: [
+      { to: '/storage', text: '存储位置' },
+      { to: '/backups', text: '备份与导出', owner: true },
+    ],
+  },
+  {
+    label: '成员与接入',
+    items: [
+      { to: '/accounts', text: '团队', manager: true },
+      { to: '/ai', text: 'AI 连接' },
+      { to: '/security', text: '账号安全' },
+    ],
+  },
+  {
+    label: '运维',
+    owner: true,
+    items: [
+      { to: '/operations', text: '日常维护' },
+      { to: '/updates', text: '系统更新' },
+    ],
+  },
+] as const;
+const visibleSettings = computed(() =>
+  settingsGroups
+    .filter(
+      (g) =>
+        (!('manager' in g && g.manager) || isSiteManager.value) &&
+        (!('owner' in g && g.owner) || isOwner.value),
+    )
+    .map((g) => ({
+      label: g.label,
+      items: g.items.filter(
+        (i) =>
+          (!('manager' in i && i.manager) || isSiteManager.value) &&
+          (!('owner' in i && i.owner) || isOwner.value),
+      ),
+    })),
+);
 // Preserve drafts while the same account reauthenticates, but never reuse another
 // account's mounted pages (which can contain private cached records).
 const workspaceIdentity = ref('');
@@ -75,93 +198,96 @@ function reloadWorkspace() {
   >
     <a href="#main" class="skip-link">跳到主要内容</a>
     <aside class="sidebar">
-      <a class="brand" href="/admin/">SEdgeBlog<span>写作工作台</span></a>
+      <a class="brand" href="/admin/">
+        <svg class="brand-mark" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="2" y="2" width="20" height="20" rx="5" fill="#18181b" />
+          <path
+            d="M8 7.5h8M8 12h5.5M8 16.5h8"
+            stroke="#fff"
+            stroke-width="1.75"
+            stroke-linecap="round"
+          />
+          <circle cx="16.5" cy="12" r="1.25" fill="#fff" />
+        </svg>
+        <span class="brand-text">SEdgeBlog<small>写作工作台</small></span>
+      </a>
       <nav aria-label="工作台导航">
-        <RouterLink
-          to="/posts"
-          :class="{ 'is-active': route.path.startsWith('/posts') }"
-          >文章</RouterLink
-        ><RouterLink
-          to="/pages"
-          :class="{ 'is-active': route.path.startsWith('/pages') }"
-          >独立页面</RouterLink
-        >
-        <RouterLink
-          to="/links"
-          :class="{ 'is-active': route.path.startsWith('/links') }"
-          >友链</RouterLink
-        ><RouterLink
-          to="/moments"
-          :class="{ 'is-active': route.path.startsWith('/moments') }"
-          >瞬间</RouterLink
-        ><RouterLink
-          to="/albums"
-          :class="{ 'is-active': route.path.startsWith('/albums') }"
-          >相册</RouterLink
-        ><RouterLink
-          v-if="['owner', 'admin'].includes(session?.role || '')"
-          to="/feeds"
-          >订阅源</RouterLink
-        ><RouterLink
-          v-if="['owner', 'admin'].includes(session?.role || '')"
-          to="/plugins"
-          >扩展功能</RouterLink
-        >
-        <RouterLink v-if="session?.role !== 'author'" to="/comments"
-          >留言审核</RouterLink
-        ><RouterLink to="/media">媒体</RouterLink>
-        <RouterLink
-          v-if="['owner', 'admin'].includes(session?.role || '')"
-          to="/themes"
-          >主题与外观</RouterLink
-        >
-        <RouterLink v-if="session?.role !== 'author'" to="/releases"
-          >发布记录</RouterLink
-        ><RouterLink
-          v-if="['owner', 'admin'].includes(session?.role || '')"
-          to="/settings"
-          >站点设置</RouterLink
-        >
-        <RouterLink
-          v-if="['owner', 'admin'].includes(session?.role || '')"
-          to="/settings/search-push"
-          >搜索推送</RouterLink
-        >
-        <RouterLink
-          v-if="['owner', 'admin'].includes(session?.role || '')"
-          to="/storage"
-          >存储位置</RouterLink
-        >
-        <RouterLink v-if="session?.role === 'owner'" to="/backups"
-          >备份与导出</RouterLink
-        >
-        <RouterLink v-if="session?.role === 'owner'" to="/updates"
-          >系统更新</RouterLink
-        >
-        <RouterLink v-if="session?.role === 'owner'" to="/operations"
-          >日常维护</RouterLink
-        >
-        <RouterLink
-          v-if="['owner', 'admin'].includes(session?.role || '')"
-          to="/accounts"
-          >团队</RouterLink
-        >
-        <RouterLink to="/ai">AI 连接</RouterLink>
-        <RouterLink to="/security">账号安全</RouterLink>
-        <RouterLink to="/reviews">投稿审核</RouterLink>
-        <RouterLink to="/analytics">访问统计</RouterLink>
+        <div v-for="group in visibleNav" :key="group.label" class="nav-group">
+          <span class="nav-group-label">{{ group.label }}</span>
+          <RouterLink
+            v-for="item in group.items"
+            :key="item.to"
+            :to="
+              'settings' in item
+                ? isSiteManager
+                  ? '/settings'
+                  : '/security'
+                : item.to
+            "
+            :class="{
+              'is-active':
+                'settings' in item
+                  ? isSettingsRoute
+                  : 'match' in item
+                    ? route.path.startsWith(item.match)
+                    : false,
+            }"
+            ><Icon :name="item.icon" /><span class="nav-label">{{
+              item.text
+            }}</span></RouterLink
+          >
+        </div>
       </nav>
       <div class="account">
-        <span>{{ session?.username }}</span
-        ><button @click="logout" :disabled="busy">退出</button>
+        <span class="avatar-chip" aria-hidden="true">{{ avatarLetter }}</span>
+        <div class="account-meta">
+          <strong>{{ session?.username }}</strong>
+          <small>{{ roleLabel }}</small>
+        </div>
+        <button
+          class="icon-btn logout-btn"
+          :disabled="busy"
+          title="退出登录"
+          aria-label="退出"
+          @click="logout"
+        >
+          <Icon name="logout" :size="15" />
+        </button>
       </div>
     </aside>
-    <main id="main" tabindex="-1">
-      <div v-if="pageLoadFailed" class="notice" role="alert">
+    <main id="main" tabindex="-1" :class="{ 'main-flush': isEditorRoute }">
+      <div v-if="pageLoadFailed" class="notice warning" role="alert">
         <p>页面暂时无法打开。请先保存当前修改，再重新加载页面。</p>
-        <button type="button" @click="reloadWorkspace">重新加载页面</button>
+        <div class="actions">
+          <button type="button" @click="reloadWorkspace">重新加载页面</button>
+        </div>
       </div>
-      <ErrorMessage v-if="session" :error="error" /><RouterView />
+      <div v-if="isEditorRoute && error" class="editor-banners">
+        <ErrorMessage :error="error" />
+      </div>
+      <ErrorMessage v-else-if="session" :error="error" />
+      <div v-if="isSettingsRoute" class="settings-shell">
+        <nav class="settings-subnav" aria-label="设置与系统导航">
+          <div
+            v-for="group in visibleSettings"
+            :key="group.label"
+            class="settings-subnav-group"
+          >
+            <span class="settings-subnav-label">{{ group.label }}</span>
+            <RouterLink
+              v-for="item in group.items"
+              :key="item.to"
+              :to="item.to"
+              :exact-active-class="
+                'exact' in item ? 'router-link-active' : undefined
+              "
+              >{{ item.text }}</RouterLink
+            >
+          </div>
+        </nav>
+        <div class="settings-content"><RouterView /></div>
+      </div>
+      <RouterView v-else />
     </main>
   </div>
 </template>

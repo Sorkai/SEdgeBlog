@@ -172,7 +172,7 @@ ul {
   padding: 0;
 }
 li {
-  border-bottom: 1px solid var(--border, #ddd);
+  border-bottom: 1px solid var(--line);
   padding: 12px 0;
 }
 </style>

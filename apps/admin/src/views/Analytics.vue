@@ -252,10 +252,26 @@ onMounted(load);
             y1="190"
             x2="660"
             y2="190"
-            stroke="currentColor"
-            opacity=".25"
+            stroke="var(--line-strong)"
           />
-          <text x="0" y="30" font-size="12">{{ max }}</text>
+          <line
+            x1="36"
+            y1="110"
+            x2="660"
+            y2="110"
+            stroke="var(--line)"
+            stroke-dasharray="4 4"
+          />
+          <line
+            x1="36"
+            y1="30"
+            x2="660"
+            y2="30"
+            stroke="var(--line)"
+            stroke-dasharray="4 4"
+          />
+          <text x="0" y="34" font-size="11" fill="var(--muted)">{{ max }}</text>
+          <text x="0" y="194" font-size="11" fill="var(--muted)">0</text>
           <polyline
             v-for="(path, index) in paths"
             :key="index"
@@ -263,19 +279,23 @@ onMounted(load);
             fill="none"
             stroke="var(--accent)"
             stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
           />
           <circle
             v-for="dot in dots"
             :key="dot.day"
             :cx="dot.x"
             :cy="dot.y"
-            r="3"
-            fill="var(--accent)"
+            r="3.2"
+            fill="var(--surface)"
+            stroke="var(--accent)"
+            stroke-width="2"
           >
             <title>{{ dot.day }}：{{ dot.count }}</title>
           </circle>
-          <text x="36" y="215" font-size="12">{{ from }}</text>
-          <text x="575" y="215" font-size="12">{{ to }}</text>
+          <text x="36" y="215" font-size="11" fill="var(--muted)">{{ from }}</text>
+          <text x="580" y="215" font-size="11" fill="var(--muted)">{{ to }}</text>
         </svg>
         <table v-if="table">
           <thead>
@@ -463,8 +483,15 @@ table {
 }
 th,
 td {
-  padding: 12px 6px;
-  border-bottom: 1px solid var(--border);
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.big-number {
+  font-size: 2.25rem;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  margin: 8px 0;
 }
 @media (max-width: 760px) {
   .analytics-tables {

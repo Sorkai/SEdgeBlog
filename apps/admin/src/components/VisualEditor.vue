@@ -277,69 +277,197 @@ defineExpose(exposed);
       <fieldset :disabled="disabled || loading">
         <legend class="sr-only">正文格式工具</legend>
         <div class="format-tools" role="toolbar" aria-label="正文格式">
-          <label class="sr-only" for="visual-block-type">段落样式</label
-          ><select id="visual-block-type" :value="blockValue" @change="block">
+          <label class="sr-only" for="visual-block-type">段落样式</label>
+          <select id="visual-block-type" :value="blockValue" @change="block">
             <option value="paragraph">段落</option>
             <option v-for="level in 6" :key="level" :value="`h${level}`">
-              {{ level }} 级标题
+              标题 {{ level }}
             </option>
             <option value="quote">引用</option>
-            <option value="code">代码</option></select
-          ><button type="button" @mousedown.prevent @click="command('bold')">
-            <strong>粗体</strong></button
-          ><button type="button" @mousedown.prevent @click="command('italic')">
-            <em>斜体</em></button
-          ><button type="button" @mousedown.prevent @click="command('strike')">
-            <s>删除线</s></button
-          ><button
+            <option value="code">代码</option>
+          </select>
+          <span class="tool-sep" aria-hidden="true" />
+          <button
             type="button"
+            class="tool-btn"
+            title="粗体"
+            aria-label="粗体"
+            @mousedown.prevent
+            @click="command('bold')"
+          >
+            <strong>B</strong>
+          </button>
+          <button
+            type="button"
+            class="tool-btn"
+            title="斜体"
+            aria-label="斜体"
+            @mousedown.prevent
+            @click="command('italic')"
+          >
+            <em class="tool-serif">I</em>
+          </button>
+          <button
+            type="button"
+            class="tool-btn"
+            title="删除线"
+            aria-label="删除线"
+            @mousedown.prevent
+            @click="command('strike')"
+          >
+            <s>S</s>
+          </button>
+          <button
+            type="button"
+            class="tool-btn"
+            title="行内代码"
+            aria-label="行内代码"
             @mousedown.prevent
             @click="command('inlineCode')"
           >
-            行内代码</button
-          ><button type="button" @mousedown.prevent @click="openLink">
-            链接</button
-          ><button type="button" @mousedown.prevent @click="command('bullet')">
-            无序列表</button
-          ><button type="button" @mousedown.prevent @click="command('ordered')">
-            有序列表</button
-          ><button type="button" @mousedown.prevent @click="command('task')">
-            任务列表</button
-          ><button
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m16 18 6-6-6-6M8 6l-6 6 6 6" />
+            </svg>
+          </button>
+          <button
             type="button"
+            class="tool-btn"
+            title="链接"
+            aria-label="链接"
+            @mousedown.prevent
+            @click="openLink"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M10 13a5 5 0 0 0 7.5.5l2.5-2.5a5 5 0 0 0-7-7L11.5 5.5M14 11a5 5 0 0 0-7.5-.5L4 13a5 5 0 0 0 7 7l1.5-1.5"
+              />
+            </svg>
+          </button>
+          <span class="tool-sep" aria-hidden="true" />
+          <button
+            type="button"
+            class="tool-btn"
+            title="无序列表"
+            aria-label="无序列表"
+            @mousedown.prevent
+            @click="command('bullet')"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="tool-btn"
+            title="有序列表"
+            aria-label="有序列表"
+            @mousedown.prevent
+            @click="command('ordered')"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M10 6h11M10 12h11M10 18h11M4 6h1v4M4 10h2M4 16h2" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="tool-btn"
+            title="任务列表"
+            aria-label="任务列表"
+            @mousedown.prevent
+            @click="command('task')"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm3 8 3 3 5-5" />
+            </svg>
+          </button>
+          <span class="tool-sep" aria-hidden="true" />
+          <button
+            type="button"
+            class="tool-btn"
+            title="表格"
+            aria-label="表格"
             @mousedown.prevent
             @click="command('table', { row: 3, col: 3 })"
           >
-            表格</button
-          ><button type="button" @mousedown.prevent @click="openFormula(false)">
-            行内公式</button
-          ><button type="button" @mousedown.prevent @click="openFormula(true)">
-            块公式</button
-          ><button type="button" @mousedown.prevent @click="command('undo')">
-            撤销</button
-          ><button type="button" @mousedown.prevent @click="command('redo')">
-            重做
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1ZM3 9h18M9 20V9" />
+            </svg>
           </button>
-        </div>
-        <div class="block-tools">
           <button
             type="button"
+            class="tool-btn"
+            title="行内公式"
+            aria-label="行内公式"
+            @mousedown.prevent
+            @click="openFormula(false)"
+          >
+            <span class="tool-serif">∑</span>
+          </button>
+          <button
+            type="button"
+            class="tool-btn tool-btn-wide"
+            title="块公式"
+            aria-label="块公式"
+            @mousedown.prevent
+            @click="openFormula(true)"
+          >
+            <span class="tool-serif">∑块</span>
+          </button>
+          <span class="tool-sep" aria-hidden="true" />
+          <button
+            type="button"
+            class="tool-btn"
             :disabled="!selection.canMoveUp"
-            title="Alt + Shift + ↑"
+            title="上移段落 (Alt + Shift + ↑)"
+            aria-label="上移段落"
             @mousedown.prevent
             @click="adapter?.moveBlock(-1)"
           >
-            上移段落</button
-          ><button
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 19V5M6 11l6-6 6 6" />
+            </svg>
+          </button>
+          <button
             type="button"
+            class="tool-btn"
             :disabled="!selection.canMoveDown"
-            title="Alt + Shift + ↓"
+            title="下移段落 (Alt + Shift + ↓)"
+            aria-label="下移段落"
             @mousedown.prevent
             @click="adapter?.moveBlock(1)"
           >
-            下移段落</button
-          ><span class="muted">段首输入 / 可插入内容</span
-          ><label v-if="selection.block === 'code_block'"
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 5v14M6 13l6 6 6-6" />
+            </svg>
+          </button>
+          <span class="tool-spacer" />
+          <button
+            type="button"
+            class="tool-btn"
+            title="撤销"
+            aria-label="撤销"
+            @mousedown.prevent
+            @click="command('undo')"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 7v6h6M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="tool-btn"
+            title="重做"
+            aria-label="重做"
+            @mousedown.prevent
+            @click="command('redo')"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M21 7v6h-6M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7" />
+            </svg>
+          </button>
+        </div>
+        <div v-if="selection.block === 'code_block'" class="block-tools">
+          <label
             >代码语言<input
               :value="selection.codeLanguage"
               aria-label="代码语言"
@@ -478,9 +606,11 @@ defineExpose(exposed);
   min-width: 0;
 }
 .visual-toolbar {
-  padding: 0.65rem 0.75rem;
-  border-bottom: 1px solid var(--line, #dce2dc);
-  background: var(--surface, #fff);
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--canvas);
+  margin-bottom: 16px;
 }
 fieldset {
   padding: 0;
@@ -494,34 +624,101 @@ fieldset {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.35rem;
+  gap: 2px;
 }
-.format-tools button,
-.format-tools select,
+.format-tools select {
+  width: auto;
+  min-height: 28px;
+  height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 500;
+  border: 0;
+  background: transparent;
+  color: var(--ink-secondary);
+}
+.format-tools select:hover {
+  background: var(--surface-subtle);
+}
+.tool-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--line-strong);
+  margin: 0 4px;
+  flex: none;
+}
+.tool-spacer {
+  flex: 1;
+}
+.tool-btn {
+  min-height: 28px;
+  height: 28px;
+  width: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink-secondary);
+  font-size: 13px;
+}
+.tool-btn-wide {
+  width: auto;
+  padding: 0 6px;
+  font-size: 12px;
+}
+.tool-btn:hover:not(:disabled) {
+  background: var(--surface-subtle);
+  color: var(--ink);
+}
+.tool-btn svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.tool-serif {
+  font-family: var(--font-serif);
+  font-weight: 600;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
 .block-tools button,
 .table-tools button {
-  min-height: 38px;
-  padding: 0.35rem 0.6rem;
-  font-size: 0.83rem;
+  min-height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
 }
 .block-tools {
-  margin-top: 0.45rem;
-}
-.block-tools .muted {
-  font-size: 0.78rem;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
 }
 .block-tools label {
   display: flex;
+  flex-direction: row;
   align-items: center;
-  gap: 0.4rem;
-  margin-left: auto;
-  font-size: 0.85rem;
+  gap: 8px;
+  font-size: 12px;
 }
 .block-tools input {
-  width: 140px;
+  width: 150px;
+  min-height: 28px;
+  font-size: 12px;
 }
 .table-tools {
-  margin-top: 0.5rem;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+  gap: 4px;
 }
 .inline-tool {
   display: flex;
@@ -558,16 +755,16 @@ fieldset {
   overflow: auto;
 }
 .visual-document :deep(.ProseMirror) {
-  padding: 1.3rem 1.5rem 1.3rem 2.5rem;
+  padding: 0.5rem 0.25rem 2rem 1.8rem;
   outline: none;
-  min-height: 520px;
-  line-height: 1.8;
+  min-height: 460px;
+  font-size: 16px;
+  line-height: 1.85;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 .visual-document :deep(.ProseMirror:focus-visible) {
-  outline: 2px solid var(--accent, #286044);
-  outline-offset: -2px;
+  outline: none;
 }
 .visual-document :deep(p) {
   margin: 0.6rem 0;
@@ -579,23 +776,25 @@ fieldset {
   margin: 1.25rem 0 0.7rem;
 }
 .visual-document :deep(blockquote) {
-  border-left: 3px solid var(--line, #dce2dc);
+  border-left: 2px solid var(--line-strong);
   margin: 1rem 0;
   padding-left: 1rem;
-  color: var(--muted, #59675d);
+  color: var(--muted);
 }
 .visual-document :deep(pre) {
   white-space: pre;
   overflow: auto;
-  background: var(--surface-soft, #f3f5f1);
+  background: var(--surface-subtle);
   padding: 0.9rem;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   line-height: 1.6;
-  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-family: var(--font-mono);
 }
 .visual-document :deep(code) {
-  font-family: ui-monospace, SFMono-Regular, monospace;
-  background: var(--surface-soft, #f3f5f1);
+  font-family: var(--font-mono);
+  background: var(--surface-subtle);
+  border-radius: 4px;
+  padding: 0.1em 0.35em;
 }
 .visual-document :deep(img) {
   max-width: 100%;
@@ -608,16 +807,16 @@ fieldset {
 }
 .visual-document :deep(td),
 .visual-document :deep(th) {
-  border: 1px solid var(--line, #ccd5cc);
+  border: 1px solid var(--line);
   padding: 0.4rem;
   min-width: 70px;
   vertical-align: top;
 }
 .visual-document :deep(.selectedCell) {
-  background: var(--accent-soft, #e9f0e8);
+  background: var(--accent-soft);
 }
 .visual-document :deep(.visual-source-block) {
-  border-block: 1px solid var(--line, #dce2dc);
+  border-block: 1px solid var(--line);
   padding: 0.8rem 0;
   margin: 1rem 0;
   white-space: normal;
@@ -629,7 +828,7 @@ fieldset {
 }
 .visual-document :deep(.visual-source-block strong) {
   font-size: 0.82rem;
-  color: var(--muted, #59675d);
+  color: var(--muted);
 }
 .visual-document :deep(.visual-media-preview video),
 .visual-document :deep(.visual-media-preview audio) {
@@ -655,11 +854,11 @@ fieldset {
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--muted, #59675d);
+  color: var(--muted);
   cursor: grab;
 }
 .visual-document :deep(.ProseMirror-selectednode) {
-  outline: 2px solid var(--accent, #286044);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 .visual-document :deep(li[data-item-type='task']) {
@@ -679,26 +878,24 @@ fieldset {
 }
 .visual-document :deep(li[data-item-type='task'][data-checked='true'] > div) {
   text-decoration: line-through;
-  color: var(--muted, #59675d);
+  color: var(--muted);
 }
 @media (max-width: 700px) {
-  .format-tools button,
+  .tool-btn,
   .format-tools select,
   .block-tools button,
   .table-tools button {
     min-height: 44px;
+    min-width: 40px;
   }
   .visual-document :deep(.ProseMirror) {
-    padding: 1rem 1rem 1rem 2rem;
+    padding: 0.75rem 0.5rem 2rem 1.7rem;
   }
   .visual-toolbar {
-    padding: 0.5rem;
+    padding: 6px;
   }
   .visual-document :deep(.visual-block-handle) {
     margin-left: -1.7rem;
-  }
-  .block-tools .muted {
-    display: none;
   }
 }
 </style>

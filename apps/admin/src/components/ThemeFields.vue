@@ -227,7 +227,7 @@ defineExpose({ focusErrors });
 }
 .theme-config-nav button {
   padding: 8px 12px;
-  min-height: 44px;
+  min-height: var(--control-md);
   background: transparent;
   border-color: transparent;
 }
