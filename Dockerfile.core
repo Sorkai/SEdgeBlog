@@ -75,6 +75,10 @@ ARG APT_MIRROR
 ARG GOPROXY
 ENV GOPROXY=${GOPROXY}
 WORKDIR /src
+RUN if [ "$APT_MIRROR" != "deb.debian.org" ]; then \
+      sed -i "s|deb.debian.org|${APT_MIRROR}|g" /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list 2>/dev/null || true; \
+    fi; \
+    apt-get update && apt-get install -y --no-install-recommends libvips-dev pkg-config && rm -rf /var/lib/apt/lists/*
 COPY apps/core-go/go.mod apps/core-go/go.sum ./
 RUN go mod download
 COPY apps/core-go ./
@@ -83,10 +87,6 @@ ARG SEDGE_RELEASE_VERSION=development
 ARG SEDGE_RELEASE_COMMIT=unknown
 RUN set -eu; \
     test "$(go env GOARCH)" = "$TARGETARCH"; \
-    if [ "$APT_MIRROR" != "deb.debian.org" ]; then \
-      sed -i "s|deb.debian.org|${APT_MIRROR}|g" /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list 2>/dev/null || true; \
-    fi; \
-    apt-get update && apt-get install -y --no-install-recommends libvips-dev pkg-config && rm -rf /var/lib/apt/lists/*; \
     GOMAXPROCS=2 CGO_ENABLED=1 go build -p 2 -trimpath \
       -ldflags="-s -w -X github.com/Sorkai/SEdgeBlog/apps/core-go/internal/version.Version=${SEDGE_RELEASE_VERSION} -X github.com/Sorkai/SEdgeBlog/apps/core-go/internal/version.Commit=${SEDGE_RELEASE_COMMIT}" \
       -o /out/sedge ./cmd/sedge; \

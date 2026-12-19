@@ -78,7 +78,7 @@ docker build \
   --label "org.opencontainers.image.source=${CNB_REPO_URL_HTTPS:-unknown}" \
   --build-arg "SEDGE_RELEASE_VERSION=${release_version}" \
   --build-arg "SEDGE_RELEASE_COMMIT=${CNB_COMMIT}" \
-  --build-arg "APT_MIRROR=mirrors.aliyun.com" \
+  --build-arg "APT_MIRROR=mirrors.cloud.tencent.com" \
   --build-arg "NPM_REGISTRY=https://mirrors.cloud.tencent.com/npm/" \
   --build-arg "GOPROXY=https://mirrors.cloud.tencent.com/go/,direct" \
   "${tag_args[@]}" \
