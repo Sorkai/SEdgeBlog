@@ -276,7 +276,7 @@ main:
       name: go-core
       ifModify: *paths-app
       docker:
-        image: golang:1.27.4
+        image: golang:1.27.5
         volumes:
           - /go/pkg/mod:copy-on-write
           - /root/.cache/go-build:copy-on-write
