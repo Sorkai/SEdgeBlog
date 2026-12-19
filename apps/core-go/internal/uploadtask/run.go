@@ -170,17 +170,27 @@ func execute(ctx context.Context, plan Plan, secrets Secrets, root, inputDigest 
 	if p.Identity != storage.Identity(p.Driver, p.Config) || p.Expected.Owner == "" || !digestPattern.MatchString(p.Expected.SHA256) || p.Expected.Size < 0 || p.Expected.Size > 200<<20 {
 		return result, errors.New("upload storage identity invalid")
 	}
-	if !strings.HasPrefix(p.Config.Endpoint, "https://") {
+	cfg := p.Config
+	if p.Driver == "oss" && !strings.Contains(cfg.Endpoint, "://") {
+		cfg.Endpoint = "https://" + cfg.Endpoint
+	}
+	if !strings.HasPrefix(cfg.Endpoint, "https://") {
 		return result, errors.New("upload endpoint must be HTTPS")
 	}
 	if p.VerifyDelivery && !strings.HasPrefix(p.URL, "https://") {
 		return result, errors.New("upload delivery must be HTTPS")
 	}
-	driver, e := storage.CloudDriver(p.Driver, p.Config, secrets.Storage, clientHTTP)
+	driver, e := storage.CloudDriver(p.Driver, cfg, secrets.Storage, clientHTTP)
 	if e != nil {
 		return result, e
 	}
-	adapter := &storage.ManagedStorage{Identity: p.Identity, Prefix: p.Config.Prefix, PublicURL: p.Config.PublicBaseURL, Driver: driver, DeliveryClient: clientHTTP}
+	deliveryHTTP := bridge.DeliveryHTTPClient()
+	if deliveryHTTP == nil {
+		deliveryHTTP = clientHTTP
+	} else if deliveryHTTP != clientHTTP {
+		defer deliveryHTTP.CloseIdleConnections()
+	}
+	adapter := &storage.ManagedStorage{Identity: p.Identity, Prefix: cfg.Prefix, PublicURL: cfg.PublicBaseURL, Driver: driver, DeliveryClient: deliveryHTTP}
 	present, e := adapter.Inspect(ctx, p.Key, p.Expected)
 	if e != nil {
 		return result, e

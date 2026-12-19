@@ -91,9 +91,11 @@ function part(
   owner: string,
   signal: AbortSignal | undefined,
   onProgress: (loaded: number) => void,
+  onSessionExpired?: () => void,
 ) {
   return new Promise<void>((accept, reject) => {
     guard(owner);
+    const requestSession = session.value;
     const xhr = new XMLHttpRequest();
     xhr.open('PUT', `/api/admin/assets/uploads/${id}/parts/${index}`);
     xhr.withCredentials = true;
@@ -116,7 +118,10 @@ function part(
       clean();
       try {
         guard(owner);
-        if (xhr.status === 401) session.value = null;
+        if (xhr.status === 401 && session.value === requestSession) {
+          onSessionExpired?.();
+          session.value = null;
+        }
         let result;
         try {
           result = JSON.parse(xhr.responseText);
@@ -174,6 +179,7 @@ export async function transferAsset(
 ) {
   const owner = account();
   let record = options.record;
+  let ownSessionExpired = false;
   try {
     options.onProgress?.({ phase: 'hashing', percent: 0 });
     const sha256 = await hashAssetFile(file, options.signal, (percent) =>
@@ -244,6 +250,9 @@ export async function transferAsset(
                 Math.round(((before + loaded) / file.size) * 100),
               ),
             }),
+          () => {
+            ownSessionExpired = true;
+          },
         );
         received += bytes.size;
         guard(owner);
@@ -263,7 +272,10 @@ export async function transferAsset(
     if (receipt.state === 'ready') forgetAssetUpload(record);
     return receipt;
   } catch (e) {
-    if (record) {
+    if (
+      record &&
+      ((session.value && account() === record.account) || ownSessionExpired)
+    ) {
       record.error = e instanceof Error ? e.message : '上传未完成';
       record.state =
         e instanceof DOMException && e.name === 'AbortError'

@@ -13,9 +13,15 @@ export interface PublicationRequest {
   reason?: string;
 }
 export class UnresolvedPublicationError extends Error {
-  constructor(public operationId: string) {
+  constructor(
+    public operationId: string,
+    cause?: unknown,
+  ) {
+    const detail =
+      cause instanceof Error && cause.message ? `（${cause.message}）` : '';
     super(
-      '发布结果尚未确认。请在发布记录中核对该操作号，不要直接重新发布，以免产生重复任务。',
+      `发布结果尚未确认${detail}。请在发布记录中核对该操作号，不要直接重新发布，以免产生重复任务。`,
+      cause !== undefined ? { cause } : undefined,
     );
   }
 }
@@ -29,9 +35,16 @@ export interface PublicationQueueDeps {
   // already have committed, so only those are re-read from a receipt. A rejected
   // request is reported as-is so the author can correct it.
   isUnknownResult: (error: unknown) => boolean;
-  // 404 means the server holds no receipt; 401 and 403 mean this session may not
-  // read one, which is equally not a reason to resend.
+  // Only HTTP 404 means the server holds no receipt; 401/403 must keep pending
+  // state so the operator does not mistakenly resend an unconfirmed publish.
   isNotFound: (error: unknown) => boolean;
+}
+
+function isExplicitRejection(error: unknown): boolean {
+  const status = (error as { status?: unknown } | null)?.status;
+  // 409 (e.g. OVERRIDE_REASON_REQUIRED) intentionally stays pending per
+  // publication-recovery.test.ts so the author can resolve and reconcile.
+  return status === 400 || status === 422;
 }
 
 export function createPublicationQueue(deps: PublicationQueueDeps) {
@@ -45,7 +58,7 @@ export function createPublicationQueue(deps: PublicationQueueDeps) {
       );
     } catch (error) {
       if (deps.isNotFound(error)) return null;
-      throw error;
+      throw new UnresolvedPublicationError(operationId, error);
     }
   };
   return {
@@ -77,7 +90,10 @@ export function createPublicationQueue(deps: PublicationQueueDeps) {
         store().forget(operationId);
         return receipt;
       } catch (error) {
-        if (!deps.isUnknownResult(error)) throw error;
+        if (!deps.isUnknownResult(error)) {
+          if (isExplicitRejection(error)) store().forget(operationId);
+          throw error;
+        }
         const recovered = await readReceipt(operationId);
         if (recovered) {
           store().forget(operationId);

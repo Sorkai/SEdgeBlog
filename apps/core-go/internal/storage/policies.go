@@ -54,7 +54,7 @@ func (s *Service) ValidateConfig(driver string, raw Config) (Config, error) {
 		return c, e
 	}
 	admin, _ := url.Parse(s.options.AdminOrigin)
-	if admin != nil && u.Hostname() == admin.Hostname() {
+	if admin != nil && strings.EqualFold(u.Hostname(), admin.Hostname()) {
 		return c, fail(400, "STORAGE_ORIGIN", "媒体需要使用独立于后台的 HTTPS 来源")
 	}
 	c.PublicBaseURL = strings.TrimRight(c.PublicBaseURL, "/")
@@ -331,7 +331,8 @@ func (s *Service) Create(ctx context.Context, p *security.Principal, raw any) (m
 	if e != nil {
 		return nil, e
 	}
-	return s.mutation(ctx, p, input.OperationID, []any{"create", o}, func(ctx context.Context) (string, error) {
+	var createdRef string
+	result, err := s.mutation(ctx, p, input.OperationID, []any{"create", o}, func(ctx context.Context) (string, error) {
 		c, e := s.ValidateConfig(input.Driver, input.Config)
 		if e != nil {
 			return "", e
@@ -341,6 +342,7 @@ func (s *Service) Create(ctx context.Context, p *security.Principal, raw any) (m
 			if e != nil {
 				return "", e
 			}
+			createdRef = c.CredentialRef
 		}
 		if input.Driver != "local-bundle" && !s.CredentialsAvailable(ctx, c.CredentialRef) {
 			return "", fail(400, "STORAGE_CREDENTIALS", "请填写凭据或选择已配置的服务端凭据引用")
@@ -355,6 +357,10 @@ func (s *Service) Create(ctx context.Context, p *security.Principal, raw any) (m
 		_, e = s.DB.Exec(ctx, "INSERT INTO storage_policy_revisions VALUES(?,?,?,?,?)", id, 1, jsonText(c), Identity(input.Driver, c), s.now())
 		return id, e
 	})
+	if err != nil && createdRef != "" {
+		s.cleanupOrphanSecret(ctx, createdRef)
+	}
+	return result, err
 }
 func (s *Service) Patch(ctx context.Context, p *security.Principal, id string, raw any) (map[string]any, error) {
 	var input PolicyInput
@@ -362,7 +368,8 @@ func (s *Service) Patch(ctx context.Context, p *security.Principal, id string, r
 	if e != nil {
 		return nil, e
 	}
-	return s.mutation(ctx, p, input.OperationID, []any{"patch", id, o}, func(ctx context.Context) (string, error) {
+	var createdRef string
+	result, err := s.mutation(ctx, p, input.OperationID, []any{"patch", id, o}, func(ctx context.Context) (string, error) {
 		row, e := s.row(ctx, id)
 		if e != nil {
 			return "", e
@@ -391,6 +398,7 @@ func (s *Service) Patch(ctx context.Context, p *security.Principal, id string, r
 			if e != nil {
 				return "", e
 			}
+			createdRef = c.CredentialRef
 		}
 		if driver != "local-bundle" && input.Enabled && !s.CredentialsAvailable(ctx, c.CredentialRef) {
 			return "", fail(400, "STORAGE_CREDENTIALS", "请先重新绑定存储凭据")
@@ -402,6 +410,21 @@ func (s *Service) Patch(ctx context.Context, p *security.Principal, id string, r
 		_, e = s.DB.Exec(ctx, "INSERT INTO storage_policy_revisions VALUES(?,?,?,?,?)", id, revision, jsonText(c), Identity(driver, c), s.now())
 		return id, e
 	})
+	if err != nil && createdRef != "" {
+		s.cleanupOrphanSecret(ctx, createdRef)
+	}
+	return result, err
+}
+
+func (s *Service) cleanupOrphanSecret(ctx context.Context, ref string) {
+	if !fileRef.MatchString(ref) {
+		return
+	}
+	row, err := s.DB.One(context.WithoutCancel(ctx), "SELECT 1 FROM storage_policy_revisions WHERE json_extract(config,'$.credentialRef')=? LIMIT 1", ref)
+	if err != nil || row != nil {
+		return
+	}
+	_ = s.DeleteCredential(ref)
 }
 func (s *Service) Default(ctx context.Context, p *security.Principal, id string, raw any) (map[string]any, error) {
 	var input PolicyInput

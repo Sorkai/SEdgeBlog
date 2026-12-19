@@ -37,7 +37,8 @@ func (b *testBridge) Credentials(context.Context) (Secrets, error) {
 	return b.secrets, nil
 }
 
-func (b *testBridge) HTTPClient() *http.Client { return b.client }
+func (b *testBridge) HTTPClient() *http.Client         { return b.client }
+func (b *testBridge) DeliveryHTTPClient() *http.Client { return b.client }
 
 func (b *testBridge) Checkpoint(ctx context.Context, cp BridgeCheckpoint) error {
 	if b.checkpoint != nil {

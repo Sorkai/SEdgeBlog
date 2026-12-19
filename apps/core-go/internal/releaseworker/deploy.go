@@ -92,6 +92,10 @@ func (s *Service) deploy(ctx context.Context, owner string, owns func() bool, ta
 			}
 		}
 		if d.String("state") == "unknown" || d.String("state") == "verifying" {
+			backoffKey := "deploy:" + d.String("id")
+			if s.isBackedOff(backoffKey) {
+				continue
+			}
 			result := s.Client.Reconcile(ctx, target, d.String("provider_id"), d.String("release_id"))
 			if !owns() {
 				return true, nil
@@ -100,6 +104,11 @@ func (s *Service) deploy(ctx context.Context, owner string, owns func() bool, ta
 			if e != nil {
 				return true, e
 			}
+			if result.State == "unknown" || result.State == "verifying" {
+				s.recordBackoff(backoffKey)
+				continue
+			}
+			s.clearBackoff(backoffKey)
 			continue
 		}
 		if d.Bool("revoked") {
@@ -165,7 +174,6 @@ func (s *Service) deploy(ctx context.Context, owner string, owns func() bool, ta
 			if _, e = s.DB.Exec(ctx, "UPDATE deployments SET state='blocked',error='容量检查：暂时无法检查，请稍后重新检查' WHERE id=?", d.String("id")); e != nil {
 				return false, e
 			}
-			delete(seen, targetID)
 			continue
 		}
 		if !allowed {

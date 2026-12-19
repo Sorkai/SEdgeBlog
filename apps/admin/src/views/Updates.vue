@@ -88,8 +88,12 @@ async function apply() {
   try {
     await send<UpdateRun>('/admin/updates/apply', 'POST', { tag: target });
     message.value = '更新已开始，请保持页面打开以查看进度。';
-    await load();
     watchRun();
+    try {
+      await load();
+    } catch {
+      // Core may already be restarting; keep polling via watchRun().
+    }
   } catch (e) {
     error.value = e;
   } finally {

@@ -13,4 +13,5 @@ type Bridge interface {
 	Credentials(context.Context) (Secrets, error)
 	Checkpoint(context.Context, BridgeCheckpoint) error
 	HTTPClient() *http.Client
+	DeliveryHTTPClient() *http.Client
 }

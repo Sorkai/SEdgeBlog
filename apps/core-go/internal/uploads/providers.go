@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/archiveio"
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/providers"
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/uploadtask"
 	"io"
@@ -60,7 +61,7 @@ func (s *Service) ProviderTransfer(key string, guard func(context.Context) error
 				return providers.TransferReceipt{}, errors.New("upload artifact changed")
 			}
 			total += f.Bytes
-			if total > 500<<20 {
+			if total > archiveio.ArtifactLimits.Expanded {
 				file.Close()
 				return providers.TransferReceipt{}, errors.New("upload artifact exceeds transfer limit")
 			}

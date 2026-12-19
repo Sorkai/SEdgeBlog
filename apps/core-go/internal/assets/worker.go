@@ -111,27 +111,31 @@ func (s *Service) RunJob(ctx context.Context, id string) (worked bool, err error
 		})
 		ticker := time.NewTicker(10 * time.Second)
 		defer ticker.Stop()
+		const leaseDuration = 120 * time.Second
+		lastRenewed := s.options.Now()
 		for {
 			select {
 			case <-runCtx.Done():
 				return
 			case <-ticker.C:
-				if !owned(runCtx) {
-					lost.Store(true)
-					cancel()
-					return
-				}
 				e := s.DB.Tx(runCtx, func(ctx context.Context) error {
 					if !owned(ctx) {
 						return errors.New("lease lost")
 					}
-					if _, e := s.DB.Exec(ctx, "UPDATE asset_lock SET expires_at=? WHERE id=1 AND owner=?", s.options.Now().UnixMilli()+120000, owner); e != nil {
+					until := s.options.Now().UnixMilli() + leaseDuration.Milliseconds()
+					if _, e := s.DB.Exec(ctx, "UPDATE asset_lock SET expires_at=? WHERE id=1 AND owner=?", until, owner); e != nil {
 						return e
 					}
-					_, e := s.DB.Exec(ctx, "UPDATE asset_jobs SET lease_until=? WHERE id=? AND lease_owner=?", s.options.Now().UnixMilli()+120000, job["id"], owner)
+					_, e := s.DB.Exec(ctx, "UPDATE asset_jobs SET lease_until=? WHERE id=? AND lease_owner=?", until, job["id"], owner)
 					return e
 				})
-				if e != nil {
+				if e == nil {
+					lastRenewed = s.options.Now()
+					continue
+				}
+				// Tolerate transient DB contention (e.g. during backups); only
+				// cancel if the lease is actually lost or about to expire.
+				if e.Error() == "lease lost" || s.options.Now().Sub(lastRenewed) >= leaseDuration-20*time.Second {
 					lost.Store(true)
 					cancel()
 					return

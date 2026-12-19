@@ -104,6 +104,13 @@ func (s *Service) limit(source string) error {
 		s.limiter = map[string]rate{}
 		s.salt = randomSecret()
 	}
+	if ip := net.ParseIP(source); ip != nil {
+		if v4 := ip.To4(); v4 != nil {
+			source = v4.String()
+		} else {
+			source = ip.Mask(net.CIDRMask(64, 128)).String() + "/64"
+		}
+	}
 	key := hash(s.salt, source)
 	now := time.Now()
 	r, ok := s.limiter[key]
@@ -122,7 +129,17 @@ func (s *Service) limit(source string) error {
 			}
 		}
 		if len(s.limiter) >= 10000 {
-			return apierr.New(429, "ANALYTICS_RATE", "采集暂忙")
+			var oldestKey string
+			var oldestAt time.Time
+			first := true
+			for k, v := range s.limiter {
+				if first || v.at.Before(oldestAt) {
+					oldestKey, oldestAt, first = k, v.at, false
+				}
+			}
+			if !first {
+				delete(s.limiter, oldestKey)
+			}
 		}
 	}
 	s.limiter[key] = rate{now, 1}

@@ -19858,6 +19858,85 @@
     ]
   },
   {
+    "name": "PublicHttpUrl",
+    "id": "generated-positive",
+    "input": "",
+    "success": true,
+    "outputJSON": "\"\""
+  },
+  {
+    "name": "PublicHttpUrl",
+    "id": "wrong-shape-0",
+    "input": null,
+    "success": false,
+    "issues": [
+      {
+        "path": [],
+        "code": "invalid_type",
+        "message": "Invalid input: expected string, received null"
+      }
+    ]
+  },
+  {
+    "name": "PublicHttpUrl",
+    "id": "wrong-shape-1",
+    "input": true,
+    "success": false,
+    "issues": [
+      {
+        "path": [],
+        "code": "invalid_type",
+        "message": "Invalid input: expected string, received boolean"
+      }
+    ]
+  },
+  {
+    "name": "PublicHttpUrl",
+    "id": "wrong-shape-2",
+    "input": [],
+    "success": false,
+    "issues": [
+      {
+        "path": [],
+        "code": "invalid_type",
+        "message": "Invalid input: expected string, received array"
+      }
+    ]
+  },
+  {
+    "name": "PublicHttpUrl",
+    "id": "wrong-shape-3",
+    "input": "",
+    "success": true,
+    "outputJSON": "\"\""
+  },
+  {
+    "name": "PublicHttpUrl",
+    "id": "wrong-shape-4",
+    "input": {},
+    "success": false,
+    "issues": [
+      {
+        "path": [],
+        "code": "invalid_type",
+        "message": "Invalid input: expected string, received object"
+      }
+    ]
+  },
+  {
+    "name": "PublicHttpUrl",
+    "id": "wrong-shape-5",
+    "input": 1,
+    "success": false,
+    "issues": [
+      {
+        "path": [],
+        "code": "invalid_type",
+        "message": "Invalid input: expected string, received number"
+      }
+    ]
+  },
+  {
     "name": "PublicUrlSchema",
     "id": "generated-positive",
     "input": "",

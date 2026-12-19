@@ -329,27 +329,48 @@ func readCoreToken(tokenPath string) string {
 // waitHealthy polls the core's own health route. It returns nil only for HTTP
 // 200; anything else keeps polling until the deadline.
 func waitHealthy(ctx context.Context, url string, timeout time.Duration) error {
+	_, err := waitHealthyMatch(ctx, url, timeout, nil)
+	return err
+}
+
+// waitHealthyMatch polls the core's health route until it answers HTTP 200 and
+// (when match is non-nil) its reported version satisfies match. Returning the
+// version from the same HTTP 200 response avoids a flaky second probe after
+// waiting for a rolling restart.
+func waitHealthyMatch(ctx context.Context, url string, timeout time.Duration, match func(string) bool) (string, error) {
 	client := &http.Client{Timeout: 5 * time.Second}
 	deadline := time.Now().Add(timeout)
+	lastVersion := ""
 	for {
 		request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 		if err != nil {
-			return err
+			return "", err
 		}
 		response, err := client.Do(request)
 		if err == nil {
-			io.Copy(io.Discard, io.LimitReader(response.Body, 1<<16))
+			raw, readErr := io.ReadAll(io.LimitReader(response.Body, 1<<16))
 			response.Body.Close()
-			if response.StatusCode == http.StatusOK {
-				return nil
+			if readErr == nil && response.StatusCode == http.StatusOK {
+				var payload struct {
+					Version string `json:"version"`
+				}
+				if json.Unmarshal(raw, &payload) == nil && len(payload.Version) <= 100 {
+					lastVersion = payload.Version
+				}
+				if match == nil || match(lastVersion) {
+					return lastVersion, nil
+				}
 			}
 		}
 		if time.Now().After(deadline) {
-			return errors.New("core health check timed out")
+			if match != nil && lastVersion != "" {
+				return lastVersion, errors.New("core health version mismatch")
+			}
+			return lastVersion, errors.New("core health check timed out")
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return lastVersion, ctx.Err()
 		case <-time.After(2 * time.Second):
 		}
 	}

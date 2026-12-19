@@ -257,6 +257,12 @@ func (s *Service) remember(id string) {
 // RunOne sends at most one due submission. It returns true when it did work, so
 // the shared scheduler keeps cycling without waiting for its ticker.
 func (s *Service) RunOne(ctx context.Context, owner string, owns func() bool) (bool, error) {
+	// Reclaim rows abandoned in 'sending' after a crash so UNIQUE(release_id, engine)
+	// does not permanently wedge submissions for that release.
+	staleBefore := s.now().Add(-5 * time.Minute).Format(time.RFC3339)
+	if _, err := s.DB.Exec(ctx, "UPDATE search_submissions SET state='queued',next_attempt=? WHERE state='sending' AND updated_at<?", s.now().UnixMilli(), staleBefore); err != nil {
+		return false, err
+	}
 	row, err := s.DB.One(ctx, `SELECT id,release_id,engine,urls,attempts,truncated FROM search_submissions
 WHERE state='queued' AND next_attempt<=? ORDER BY next_attempt,created_at LIMIT 1`, s.now().UnixMilli())
 	if err != nil || row == nil {

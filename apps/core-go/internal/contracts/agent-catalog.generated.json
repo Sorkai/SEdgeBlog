@@ -1829,7 +1829,7 @@
     "capability": "settings.manage",
     "schemaName": "AgentThemePlanSchema",
     "readOnly": false,
-    "approval": "required",
+    "approval": "step_up",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
@@ -2189,7 +2189,7 @@
     "capability": "settings.manage",
     "schemaName": "AgentPluginPlanSchema",
     "readOnly": false,
-    "approval": "required",
+    "approval": "step_up",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
@@ -2803,7 +2803,7 @@
     "capability": "content.publish",
     "schemaName": "AgentThemePublishSchema",
     "readOnly": false,
-    "approval": "required",
+    "approval": "step_up",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",

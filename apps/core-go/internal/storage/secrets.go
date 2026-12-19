@@ -11,6 +11,7 @@ import (
 
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/cryptox"
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/database"
+	"golang.org/x/sys/unix"
 )
 
 type sealedEntry struct {
@@ -105,11 +106,15 @@ func (s *Service) SaveCredentials(ctx context.Context, c Credentials) (string, e
 	if os.MkdirAll(filepath.Dir(file), 0700) != nil {
 		return "", unavailable()
 	}
-	lock, e := os.OpenFile(file+".lock", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	lock, e := os.OpenFile(file+".lock", os.O_CREATE|os.O_RDWR, 0600)
 	if e != nil {
+		return "", unavailable()
+	}
+	defer lock.Close()
+	if e = unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB); e != nil {
 		return "", fail(409, "STORAGE_SECRET_BUSY", "存储凭据正在更新，请稍后重试")
 	}
-	defer func() { lock.Close(); os.Remove(file + ".lock") }()
+	defer func() { _ = unix.Flock(int(lock.Fd()), unix.LOCK_UN) }()
 	values, e := readStore(file)
 	if e != nil {
 		return "", e
@@ -153,6 +158,61 @@ func (s *Service) SaveCredentials(ctx context.Context, c Credentials) (string, e
 		return "", unavailable()
 	}
 	return ref, nil
+}
+
+// DeleteCredential removes an unreferenced credential entry from the secrets
+// store (for example, when a surrounding database transaction rolls back).
+func (s *Service) DeleteCredential(ref string) error {
+	if !fileRef.MatchString(ref) {
+		return nil
+	}
+	file, e := s.SecretsPath()
+	if e != nil {
+		return e
+	}
+	lock, e := os.OpenFile(file+".lock", os.O_CREATE|os.O_RDWR, 0600)
+	if e != nil {
+		return e
+	}
+	defer lock.Close()
+	if e = unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB); e != nil {
+		return e
+	}
+	defer func() { _ = unix.Flock(int(lock.Fd()), unix.LOCK_UN) }()
+	values, e := readStore(file)
+	if e != nil {
+		return e
+	}
+	if _, ok := values[ref]; !ok {
+		return nil
+	}
+	delete(values, ref)
+	b, e := json.Marshal(values)
+	if e != nil {
+		return e
+	}
+	temp, e := database.NewID()
+	if e != nil {
+		return e
+	}
+	tmp := file + "." + temp + ".tmp"
+	defer os.Remove(tmp)
+	f, e := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if e != nil {
+		return e
+	}
+	_, e = f.Write(b)
+	if e == nil {
+		e = f.Sync()
+	}
+	ce := f.Close()
+	if e == nil {
+		e = ce
+	}
+	if e == nil {
+		e = os.Rename(tmp, file)
+	}
+	return e
 }
 func (s *Service) env(name string) string {
 	if s.options.CredentialEnv != nil {

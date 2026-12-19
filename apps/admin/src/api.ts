@@ -172,7 +172,11 @@ export async function download(
     );
   }
   if (!response.ok) {
-    if (sink) await sink.createWritable().then((handle) => handle.abort?.());
+    if (sink)
+      await sink
+        .createWritable()
+        .then((handle) => handle.abort?.())
+        .catch(() => {});
     // A download that answered with an error body is read the same way as a
     // normal API call, so a step-up challenge keeps its code and entry.
     throw await failure(

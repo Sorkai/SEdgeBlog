@@ -58,6 +58,13 @@ export const SafeUrl = z
     (v) => !v || isBundledMediaReference(v) || isPublicHttpUrl(v),
     '仅支持 HTTP(S) 地址',
   );
+export const PublicHttpUrl = z
+  .string()
+  .max(2000)
+  .refine(
+    (value) => !value || isPublicHttpUrl(value),
+    '请输入不含账号密码的 HTTP(S) 地址',
+  );
 export const ContentInputSchema = z
   .object({
     title: z.string().trim().min(1).max(240),
@@ -304,7 +311,7 @@ export const CommentInputSchema = z.object({
   operationId: z.string().uuid(),
   name: z.string().trim().min(1).max(80),
   email: z.string().email().max(254),
-  website: SafeUrl.default(''),
+  website: PublicHttpUrl.default(''),
   body: z.string().trim().min(1).max(5000),
   parentId: z.string().nullable().default(null),
   honeypot: z.string().max(100).default(''),

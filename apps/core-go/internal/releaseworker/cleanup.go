@@ -22,6 +22,10 @@ func (s *Service) cleanup(ctx context.Context, owns func() bool, targets map[str
 		if !owns() {
 			return false, nil
 		}
+		backoffKey := "cleanup:" + r.String("id")
+		if s.isBackedOff(backoffKey) {
+			continue
+		}
 		target, ok := targets[r.String("target")]
 		if !ok {
 			continue
@@ -105,6 +109,11 @@ func (s *Service) cleanup(ctx context.Context, owns func() bool, targets map[str
 			return true, nil
 		}
 		_, e = s.DB.Exec(ctx, "UPDATE cleanup_jobs SET state=?,error=?,updated_at=? WHERE id=?", result.State, nullable(result.Error), database.Now(), r.String("id"))
+		if result.State == "waiting" || result.State == "unknown" {
+			s.recordBackoff(backoffKey)
+			return false, e
+		}
+		s.clearBackoff(backoffKey)
 		return true, e
 	}
 	return false, nil

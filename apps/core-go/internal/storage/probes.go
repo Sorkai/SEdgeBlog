@@ -239,16 +239,18 @@ func (s *Service) Probe(ctx context.Context, p *security.Principal, id string, r
 			return nil, e
 		}
 		cleanupErr := func() error {
+			cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			defer cancel()
 			if e := reauthorize(); e != nil {
 				return e
 			}
-			if e := storage.RemoveOwned(ctx, key, expected); e != nil {
+			if e := storage.RemoveOwned(cleanupCtx, key, expected); e != nil {
 				return e
 			}
 			if e := reauthorize(); e != nil {
 				return e
 			}
-			return storage.AbortOwnedUpload(ctx, key, expected, checkpoint)
+			return storage.AbortOwnedUpload(cleanupCtx, key, expected, checkpoint)
 		}()
 		if cleanupErr != nil {
 			_, e = s.DB.Exec(ctx, "UPDATE storage_policy_probes SET lease_until=0 WHERE actor_id=? AND operation_id=?", p.AccountID, input.OperationID)

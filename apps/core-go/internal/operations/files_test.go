@@ -10,20 +10,27 @@ import (
 )
 
 func TestBackupMadeProgress(t *testing.T) {
-	last := -1
-	if !backupMadeProgress(&last, 300) || last != 300 {
+	last, restarts := -1, 0
+	if backupMadeProgress(&last, &restarts, 3, 0, 0) || last != -1 {
+		t.Fatalf("initial busy (pageCount=0, remaining=0) must not lock lastRemaining, got last=%d", last)
+	}
+	if !backupMadeProgress(&last, &restarts, 3, 428, 300) || last != 300 {
 		t.Fatalf("expected initial positive remaining to count as progress, got last=%d", last)
 	}
-	if backupMadeProgress(&last, 300) {
+	if backupMadeProgress(&last, &restarts, 3, 428, 300) {
 		t.Fatal("unchanged remaining must not count as progress")
 	}
-	if !backupMadeProgress(&last, 172) || last != 172 {
+	if !backupMadeProgress(&last, &restarts, 3, 428, 172) || last != 172 {
 		t.Fatalf("expected decrease to count as progress, got last=%d", last)
 	}
-	if backupMadeProgress(&last, 200) || last != 172 {
-		t.Fatalf("increase must not count as progress or overwrite last=%d", last)
+	if !backupMadeProgress(&last, &restarts, 3, 428, 200) || last != 200 || restarts != 1 {
+		t.Fatalf("bounded write restart should reset timer once, got last=%d restarts=%d", last, restarts)
 	}
-	if !backupMadeProgress(&last, 0) || last != 0 {
+	restarts = 3
+	if backupMadeProgress(&last, &restarts, 3, 428, 300) || last != 200 {
+		t.Fatalf("increase past restart cap must not count as progress or overwrite last=%d", last)
+	}
+	if !backupMadeProgress(&last, &restarts, 3, 428, 0) || last != 0 {
 		t.Fatalf("expected reaching 0 to count as progress, got last=%d", last)
 	}
 }

@@ -228,7 +228,9 @@ func snapshotDatabase(ctx context.Context, source *database.Store, destination s
 			// run: the loop degraded into unbounded 2ms polling. Progress is only
 			// observable through Remaining(), so stall detection uses that.
 			const stallLimit = 30 * time.Second
+			const maxBackupRestarts = 3
 			lastRemaining := -1
+			restarts := 0
 			stalledSince := time.Now()
 			for {
 				if owns != nil && !owns() {
@@ -244,7 +246,7 @@ func snapshotDatabase(ctx context.Context, source *database.Store, destination s
 				if done {
 					return nil
 				}
-				if remaining := backup.Remaining(); backupMadeProgress(&lastRemaining, remaining) {
+				if backupMadeProgress(&lastRemaining, &restarts, maxBackupRestarts, backup.PageCount(), backup.Remaining()) {
 					stalledSince = time.Now()
 				} else if time.Since(stalledSince) > stallLimit {
 					return errors.New("backup stalled on a locked source database")
@@ -262,10 +264,22 @@ func snapshotDatabase(ctx context.Context, source *database.Store, destination s
 }
 
 // backupMadeProgress reports whether a SQLite backup step moved forward.
-// sqlite3_backup_remaining() returns 0 before the first Step(), so lastRemaining
-// starts at -1; otherwise multi-step backups (>128 pages) never reset the stall timer.
-func backupMadeProgress(lastRemaining *int, remaining int) bool {
+// Before the first copied page (including when SQLITE_BUSY prevents starting),
+// go-sqlite3 reports pageCount == 0 && remaining == 0; locking lastRemaining to
+// 0 there would stall every multi-step backup. When concurrent writes force
+// SQLite to restart the backup, remaining jumps above lastRemaining; allow a
+// bounded number of restart resets so legitimate writers do not cause false
+// stalls while continuous thrashing still trips the stall limit.
+func backupMadeProgress(lastRemaining, restarts *int, maxRestarts, pageCount, remaining int) bool {
+	if pageCount == 0 && remaining == 0 {
+		return false
+	}
 	if *lastRemaining < 0 || remaining < *lastRemaining {
+		*lastRemaining = remaining
+		return true
+	}
+	if remaining > *lastRemaining && *restarts < maxRestarts {
+		*restarts++
 		*lastRemaining = remaining
 		return true
 	}

@@ -46,10 +46,11 @@ func (a *App) registerInternalBackup() {
 }
 
 func hasProxyHeaders(h http.Header) bool {
-	return h.Get("X-Forwarded-For") != "" ||
-		h.Get("Forwarded") != "" ||
-		h.Get("X-Real-IP") != "" ||
-		h.Get("X-Forwarded-Host") != ""
+	return len(h.Values("X-Forwarded-For")) > 0 ||
+		len(h.Values("Forwarded")) > 0 ||
+		len(h.Values("X-Real-IP")) > 0 ||
+		len(h.Values("X-Forwarded-Host")) > 0 ||
+		len(h.Values("X-Forwarded-Proto")) > 0
 }
 
 func isInternalPeer(remoteAddr string) bool {

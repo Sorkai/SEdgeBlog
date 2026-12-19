@@ -14,10 +14,18 @@ import (
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/publishing"
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/uploads"
 	"path/filepath"
+	"sync"
 	"time"
 )
 
+type retryBackoff struct {
+	until    time.Time
+	attempts int
+}
+
 type Service struct {
+	backoffMu sync.Mutex
+	backoff   map[string]retryBackoff
 	CandidateCheck func(context.Context, string) error
 	DB             *database.Store
 	Publishing     *publishing.Service
@@ -33,6 +41,44 @@ type Service struct {
 	// AfterReleaseSucceeded fires when every target of a release has deployed.
 	// It is best-effort: a failure here never changes the deployment result.
 	AfterReleaseSucceeded func(context.Context, string) error
+}
+
+func (s *Service) isBackedOff(key string) bool {
+	s.backoffMu.Lock()
+	defer s.backoffMu.Unlock()
+	entry, ok := s.backoff[key]
+	if !ok {
+		return false
+	}
+	if time.Now().After(entry.until) {
+		return false
+	}
+	return true
+}
+
+func (s *Service) recordBackoff(key string) {
+	s.backoffMu.Lock()
+	defer s.backoffMu.Unlock()
+	if s.backoff == nil {
+		s.backoff = map[string]retryBackoff{}
+	}
+	entry := s.backoff[key]
+	entry.attempts++
+	delay := 5 * time.Second
+	for i := 1; i < entry.attempts && delay < 5*time.Minute; i++ {
+		delay *= 2
+	}
+	if delay > 5*time.Minute {
+		delay = 5 * time.Minute
+	}
+	entry.until = time.Now().Add(delay)
+	s.backoff[key] = entry
+}
+
+func (s *Service) clearBackoff(key string) {
+	s.backoffMu.Lock()
+	defer s.backoffMu.Unlock()
+	delete(s.backoff, key)
 }
 
 func (s *Service) RunOne(ctx context.Context, owner string, owns func() bool) (bool, error) {

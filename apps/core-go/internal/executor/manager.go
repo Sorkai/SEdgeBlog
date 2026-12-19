@@ -62,9 +62,10 @@ type Manager struct {
 	mediaErr     error
 	running      map[string]int
 	heavyRunning int
-	active       map[string]context.CancelFunc
-	wg           sync.WaitGroup
-	mu           sync.Mutex
+	active        map[string]context.CancelFunc
+	pendingCancel map[string]bool
+	wg            sync.WaitGroup
+	mu            sync.Mutex
 }
 
 var heavyKinds = map[string]bool{
@@ -79,7 +80,8 @@ func New(db *database.Store, options Options) *Manager {
 		Root:    options.Root,
 		Options: options,
 		running: map[string]int{},
-		active:  map[string]context.CancelFunc{},
+		active:        map[string]context.CancelFunc{},
+		pendingCancel: map[string]bool{},
 	}
 	if m.Options.Now == nil {
 		m.Options.Now = time.Now
@@ -409,9 +411,30 @@ func (m *Manager) Cancel(ctx context.Context, id string) error {
 	m.mu.Unlock()
 	if cancel != nil {
 		cancel()
+		return nil
 	}
-	_, err := m.DB.Exec(ctx, "UPDATE go_executor_tasks SET state='cancelled',error_code='CANCELLED',updated_at=? WHERE id=? AND state='queued'", m.now(), id)
-	return err
+	result, err := m.DB.Exec(ctx, "UPDATE go_executor_tasks SET state='cancelled',error_code='CANCELLED',updated_at=? WHERE id=? AND state='queued'", m.now(), id)
+	if err != nil {
+		return err
+	}
+	if n, _ := result.RowsAffected(); n > 0 {
+		return nil
+	}
+	// Close the race window where claim() flipped the row to 'running' before
+	// execute() registered its cancel func in m.active.
+	row, rowErr := m.DB.One(ctx, "SELECT state FROM go_executor_tasks WHERE id=?", id)
+	if rowErr != nil || row == nil || row.String("state") != "running" {
+		return rowErr
+	}
+	m.mu.Lock()
+	if cancel = m.active[id]; cancel != nil {
+		m.mu.Unlock()
+		cancel()
+		return nil
+	}
+	m.pendingCancel[id] = true
+	m.mu.Unlock()
+	return nil
 }
 
 // Discard removes a failed or cancelled task together with its copied blobs.
@@ -522,11 +545,17 @@ func (m *Manager) execute(ctx context.Context, kind, id string, spec KindSpec) {
 	taskCtx, taskCancel := context.WithCancel(ctx)
 	m.mu.Lock()
 	m.active[id] = taskCancel
+	cancelledEarly := m.pendingCancel[id]
+	delete(m.pendingCancel, id)
 	m.mu.Unlock()
+	if cancelledEarly {
+		taskCancel()
+	}
 	defer func() {
 		taskCancel()
 		m.mu.Lock()
 		delete(m.active, id)
+		delete(m.pendingCancel, id)
 		m.mu.Unlock()
 	}()
 	dir := filepath.Join(m.Root, id)

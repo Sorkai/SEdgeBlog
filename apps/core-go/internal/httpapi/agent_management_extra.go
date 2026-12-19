@@ -146,6 +146,9 @@ func (a *App) agentThemePublishFingerprint(ctx context.Context, p *security.Prin
 	return map[string]any{"preview": r, "selection": state, "targets": bindings}, nil
 }
 func (a *App) agentThemePublish(ctx context.Context, p *security.Principal, m map[string]any) (any, error) {
+	if e := a.Security.RequireStepUp(ctx, p); e != nil {
+		return nil, e
+	}
 	r, e := a.agentPreviewRow(ctx, p, agentapi.String(m, "id"))
 	if e != nil {
 		return nil, e

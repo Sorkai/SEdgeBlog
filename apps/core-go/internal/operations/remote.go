@@ -53,7 +53,7 @@ func NewBackupRemote(options RemoteOptions) (BackupRemote, error) {
 	}
 	client := options.HTTPClient
 	if client == nil {
-		client = &http.Client{Timeout: 60 * time.Second, Transport: &http.Transport{Proxy: nil}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		client = &http.Client{Transport: &http.Transport{Proxy: nil, TLSHandshakeTimeout: 15 * time.Second, ResponseHeaderTimeout: 60 * time.Second}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	}
 	cfg := oss.NewConfig().WithRegion(options.Region).WithEndpoint(options.Endpoint).WithCredentialsProvider(osscred.NewStaticCredentialsProvider(options.AccessKeyID, options.AccessKeySecret)).WithHttpClient(client).WithRetryMaxAttempts(1).WithEnabledRedirect(false).WithProxyFromEnvironment(false)
 	identity, _ := json.Marshal(struct {

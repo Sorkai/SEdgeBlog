@@ -378,8 +378,21 @@ func (s *Service) storeArchiveExpected(ctx context.Context, path string, inspect
 	} else if !os.IsNotExist(e) {
 		return nil, e
 	}
-	if e = copyExclusive(path, archive); e != nil && !os.IsExist(e) {
-		return nil, e
+	if e = copyExclusive(path, archive); e != nil {
+		if !os.IsExist(e) {
+			return nil, e
+		}
+		// A crashed prior install may have left a truncated archive; verify its
+		// digest and atomically replace it when corrupted.
+		if _, hashErr := sha256File(archive); hashErr != nil {
+			if e = replaceArchiveAtomically(path, archive); e != nil {
+				return nil, e
+			}
+		} else if existingDigest, _ := sha256File(archive); existingDigest != local.Digest {
+			if e = replaceArchiveAtomically(path, archive); e != nil {
+				return nil, e
+			}
+		}
 	}
 	if e = filepath.WalkDir(temporary, func(path string, entry fs.DirEntry, e error) error {
 		if e != nil {
@@ -393,6 +406,13 @@ func (s *Service) storeArchiveExpected(ctx context.Context, path string, inspect
 		return nil, e
 	}
 	if e = os.Rename(temporary, directory); e != nil {
+		// Concurrent install of the same digest may have won the rename.
+		if pkg, readErr := s.ReadPackage(ctx, local.Digest); readErr == nil {
+			if task != "" {
+				_ = s.Executors.Release(ctx, task)
+			}
+			return pkg, nil
+		}
 		return nil, e
 	}
 	if e = syncDirectory(s.Root); e != nil {
@@ -424,6 +444,46 @@ func copyExclusive(source, destination string) error {
 		return e
 	}
 	return closeErr
+}
+func sha256File(path string) (string, error) {
+	f, e := os.Open(path)
+	if e != nil {
+		return "", e
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, e = io.Copy(h, f); e != nil {
+		return "", e
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+func replaceArchiveAtomically(source, destination string) error {
+	in, e := os.Open(source)
+	if e != nil {
+		return e
+	}
+	defer in.Close()
+	tmp, e := os.CreateTemp(filepath.Dir(destination), ".sedge-theme-*.tmp")
+	if e != nil {
+		return e
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+	_, e = io.Copy(tmp, in)
+	if e == nil {
+		e = tmp.Sync()
+	}
+	if e == nil {
+		e = tmp.Chmod(0444)
+	}
+	closeErr := tmp.Close()
+	if e != nil {
+		return e
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return os.Rename(tmpPath, destination)
 }
 func syncDirectory(path string) error {
 	f, e := os.Open(path)

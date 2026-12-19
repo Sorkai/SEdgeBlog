@@ -158,11 +158,12 @@ onMounted(async () => {
         <p>邮箱：{{ comment.email || '—' }}</p>
         <p v-if="comment.website">
           网站：<a
+            v-if="/^https?:\/\//i.test(comment.website)"
             :href="comment.website"
             target="_blank"
             rel="noopener noreferrer"
             >{{ comment.website }}</a
-          >
+          ><span v-else>{{ comment.website }}</span>
         </p>
       </details>
       <div class="actions">

@@ -142,7 +142,6 @@ export async function executeSiteBuild(
         cwd: join(runtimeRoot, 'apps/site'),
         env,
         shell: false,
-        detached: process.platform !== 'win32',
         stdio: ['ignore', 'pipe', 'pipe'],
       },
     );
@@ -150,9 +149,7 @@ export async function executeSiteBuild(
       expired = false;
     const stop = () => {
       try {
-        if (process.platform !== 'win32' && child.pid)
-          process.kill(-child.pid, 'SIGKILL');
-        else child.kill('SIGKILL');
+        child.kill('SIGKILL');
       } catch {}
     };
     const timer = setTimeout(() => {

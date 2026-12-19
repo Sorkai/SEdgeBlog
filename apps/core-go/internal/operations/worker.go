@@ -96,7 +96,7 @@ func (s *Service) RunOne(ctx context.Context, owner string, external func() bool
 	if e != nil {
 		return worked, e
 	}
-	e = s.DB.Tx(ctx, func(ctx context.Context) error {
+	e = s.DB.Tx(runCtx, func(ctx context.Context) error {
 		r, cfg, e := s.settings(ctx)
 		if e != nil {
 			return e
@@ -116,25 +116,25 @@ func (s *Service) RunOne(ctx context.Context, owner string, external func() bool
 	if e != nil {
 		return worked, e
 	}
-	if e = s.CollectAlerts(ctx, owns); e != nil {
+	if e = s.CollectAlerts(runCtx, owns); e != nil {
 		return worked, e
 	}
 	if !owns() {
 		return worked, nil
 	}
-	row, e := s.DB.One(ctx, "SELECT * FROM ops_backups WHERE state='queued' ORDER BY created_at,rowid LIMIT 1")
+	row, e := s.DB.One(runCtx, "SELECT * FROM ops_backups WHERE state='queued' ORDER BY created_at,rowid LIMIT 1")
 	if e != nil {
 		return worked, e
 	}
 	if row == nil {
-		return worked, s.retainBackups(ctx, owns)
+		return worked, s.retainBackups(runCtx, owns)
 	}
 	worked = true
 	state := "running"
 	if row.String("action") == "check" {
 		state = "checking"
 	}
-	if _, e = s.DB.Exec(ctx, "UPDATE ops_backups SET state=?,started_at=?,attempts=attempts+1,error=NULL WHERE id=?", state, database.Now(), row.String("id")); e != nil {
+	if _, e = s.DB.Exec(runCtx, "UPDATE ops_backups SET state=?,started_at=?,attempts=attempts+1,error=NULL WHERE id=?", state, database.Now(), row.String("id")); e != nil {
 		return worked, e
 	}
 	remoteStarted := row.String("action") == "check"
@@ -142,7 +142,7 @@ func (s *Service) RunOne(ctx context.Context, owner string, external func() bool
 		if !owns() {
 			return errOwnershipLost
 		}
-		_, e := s.taskAuth().ValidateTask(ctx, "backup", row.String("id"), "backup-scheduler")
+		_, e := s.taskAuth().ValidateTask(runCtx, "backup", row.String("id"), "backup-scheduler")
 		return e
 	}
 	e = func() error {
@@ -154,11 +154,11 @@ func (s *Service) RunOne(ctx context.Context, owner string, external func() bool
 			if s.Options.Remote == nil {
 				return remoteMismatch{}
 			}
-			remote, e = s.Options.Remote(ctx)
+			remote, e = s.Options.Remote(runCtx)
 			if e != nil {
 				return e
 			}
-			if e = remote.AssertPrivate(ctx); e != nil {
+			if e = remote.AssertPrivate(runCtx); e != nil {
 				return e
 			}
 			if e = check(); e != nil {
@@ -168,12 +168,12 @@ func (s *Service) RunOne(ctx context.Context, owner string, external func() bool
 				return remoteMismatch{}
 			}
 			if row.String("remote_target") == "" {
-				settings, _, e := s.settings(ctx)
+				settings, _, e := s.settings(runCtx)
 				if e != nil {
 					return e
 				}
 				key := remote.Prefix() + "/" + settings.String("instance_id") + "/" + row.String("id") + ".tar.gz"
-				if _, e = s.DB.Exec(ctx, "UPDATE ops_backups SET remote_target=?,remote_key=? WHERE id=?", remote.Identity(), key, row.String("id")); e != nil {
+				if _, e = s.DB.Exec(runCtx, "UPDATE ops_backups SET remote_target=?,remote_key=? WHERE id=?", remote.Identity(), key, row.String("id")); e != nil {
 					return e
 				}
 				row["remote_target"] = remote.Identity()
@@ -188,7 +188,7 @@ func (s *Service) RunOne(ctx context.Context, owner string, external func() bool
 			if row.String("action") == "check" {
 				return remoteMismatch{}
 			}
-			backup, e := s.CreateFullBackup(ctx, func() bool { return check() == nil })
+			backup, e := s.CreateFullBackup(runCtx, func() bool { return check() == nil })
 			if e != nil {
 				return e
 			}
@@ -208,7 +208,7 @@ func (s *Service) RunOne(ctx context.Context, owner string, external func() bool
 			if e = check(); e != nil {
 				return e
 			}
-			if _, e = s.DB.Exec(ctx, "UPDATE ops_backups SET backup_id=?,size=?,sha256=?,metadata_sha256=?,metadata_size=? WHERE id=?", id, digest.Size, digest.SHA256, meta.SHA256, meta.Size, row.String("id")); e != nil {
+			if _, e = s.DB.Exec(runCtx, "UPDATE ops_backups SET backup_id=?,size=?,sha256=?,metadata_sha256=?,metadata_size=? WHERE id=?", id, digest.Size, digest.SHA256, meta.SHA256, meta.Size, row.String("id")); e != nil {
 				return e
 			}
 			row["backup_id"] = id
@@ -241,7 +241,7 @@ func (s *Service) RunOne(ctx context.Context, owner string, external func() bool
 				return e
 			}
 			want := Expected{row.String("id"), file.sha, file.size}
-			present, e := remote.Inspect(ctx, file.key, want)
+			present, e := remote.Inspect(runCtx, file.key, want)
 			if e != nil {
 				return e
 			}
@@ -252,17 +252,17 @@ func (s *Service) RunOne(ctx context.Context, owner string, external func() bool
 				if row.String("action") == "check" {
 					return remoteMismatch{}
 				}
-				if _, e = s.DB.Exec(ctx, "UPDATE ops_backups SET state='uploading' WHERE id=?", row.String("id")); e != nil {
+				if _, e = s.DB.Exec(runCtx, "UPDATE ops_backups SET state='uploading' WHERE id=?", row.String("id")); e != nil {
 					return e
 				}
 				remoteStarted = true
-				if e = remote.Put(ctx, file.key, file.path, want); e != nil {
+				if e = remote.Put(runCtx, file.key, file.path, want); e != nil {
 					return e
 				}
 				if e = check(); e != nil {
 					return e
 				}
-				present, e = remote.Inspect(ctx, file.key, want)
+				present, e = remote.Inspect(runCtx, file.key, want)
 				if e != nil {
 					return e
 				}
@@ -274,11 +274,11 @@ func (s *Service) RunOne(ctx context.Context, owner string, external func() bool
 		if e = check(); e != nil {
 			return e
 		}
-		_, e = s.DB.Exec(ctx, "UPDATE ops_backups SET state='succeeded',remote_verified=?,finished_at=?,error=NULL,action='backup' WHERE id=?", remote != nil, database.Now(), row.String("id"))
+		_, e = s.DB.Exec(runCtx, "UPDATE ops_backups SET state='succeeded',remote_verified=?,finished_at=?,error=NULL,action='backup' WHERE id=?", remote != nil, database.Now(), row.String("id"))
 		if e != nil {
 			return e
 		}
-		return s.retainBackups(ctx, owns)
+		return s.retainBackups(runCtx, owns)
 	}()
 	if e != nil && owns() {
 		var mismatch remoteMismatch
@@ -291,11 +291,11 @@ func (s *Service) RunOne(ctx context.Context, owner string, external func() bool
 		} else if errors.As(e, &mismatch) {
 			message = "备份文件、归属或私有存储检查未通过，请检查配置与文件后重试"
 		}
-		if _, err = s.DB.Exec(ctx, "UPDATE ops_backups SET state=?,finished_at=?,error=? WHERE id=?", state, database.Now(), message, row.String("id")); err != nil {
+		if _, err = s.DB.Exec(runCtx, "UPDATE ops_backups SET state=?,finished_at=?,error=? WHERE id=?", state, database.Now(), message, row.String("id")); err != nil {
 			return worked, err
 		}
 	}
-	return worked, s.CollectAlerts(ctx, owns)
+	return worked, s.CollectAlerts(runCtx, owns)
 }
 func (s *Service) retainBackups(ctx context.Context, owns func() bool) error {
 	_, cfg, e := s.settings(ctx)

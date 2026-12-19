@@ -88,7 +88,8 @@ echo "根目录 $root；编排目录 $compose_dir；data-root $data_root"
 step "创建目录"
 install -d -m 755 "$root"
 # 边车以 1000:1000 运行改写 .env 与上一次的 .env.bak，需要编排目录本身可写。
-install -d -m 755 -o 1000 -g 1000 "$compose_dir"
+umask 077
+install -d -m 700 -o 1000 -g 1000 "$compose_dir"
 for name in config data credentials updater-socket updater-state; do
   install -d -m 700 -o 1000 -g 1000 "$root/$name"
 done
@@ -117,14 +118,23 @@ run_frozen() {
 }
 
 write_once() {
-  if [ -e "$1" ]; then
-    echo "已存在，保留：$1"
+  local target="$1"
+  local content="$2"
+  if [ -L "$target" ]; then
+    fail "拒绝写入符号链接：$target"
+  fi
+  if [ -e "$target" ]; then
+    echo "已存在，保留：$target"
     return 0
   fi
-  printf '%s' "$2" >"$1"
-  chown 1000:1000 "$1" 2>/dev/null || true
-  chmod 600 "$1"
-  echo "已生成：$1"
+  local tmp
+  tmp="$(mktemp "$(dirname "$target")/.sedge-tmp.XXXXXX")"
+  printf '%s' "$content" >"$tmp"
+  chown 1000:1000 "$tmp" 2>/dev/null || true
+  chmod 600 "$tmp"
+  mv -n "$tmp" "$target"
+  rm -f "$tmp"
+  echo "已生成：$target"
 }
 
 step "生成资源配置"
@@ -196,6 +206,9 @@ fi
 step "生成私有配置"
 write_once "$config/targets.json" "[]
 "
+if [ -L "$config/security-keyring.json" ]; then
+  fail "拒绝写入符号链接：$config/security-keyring.json"
+fi
 if [ ! -e "$config/security-keyring.json" ]; then
   key="$(head -c 32 /dev/urandom | base64 | tr -d '\n')"
   write_once "$config/security-keyring.json" "{\"active\":\"k1\",\"keys\":{\"k1\":\"$key\"}}
@@ -205,10 +218,14 @@ fi
 step "写入 .env"
 env_file="$compose_dir/.env"
 docker_gid="$(stat -c '%g' /var/run/docker.sock)"
+if [ -L "$env_file" ]; then
+  fail "拒绝写入符号链接：$env_file"
+fi
 if [ -e "$env_file" ]; then
   echo "已存在，未改动：$env_file（换版本请改 SEDGE_CORE_IMAGE 后重跑，或交给在线更新）"
 else
-  cat >"$env_file" <<EOF
+  env_tmp="$(mktemp "$compose_dir/.env.XXXXXX")"
+  cat >"$env_tmp" <<EOF
 SEDGE_ROOT=$root
 SEDGE_COMPOSE_DIR=$compose_dir
 SEDGE_CORE_IMAGE=$core_image
@@ -224,18 +241,23 @@ SEDGE_GO_MEMORY_TARGET=$go_target
 SEDGE_GO_MAXPROCS=$go_maxprocs
 SEDGE_ASSET_AVIF=0
 EOF
-  chown 1000:1000 "$env_file"
-  chmod 600 "$env_file"
+  chown 1000:1000 "$env_tmp"
+  chmod 600 "$env_tmp"
+  mv -n "$env_tmp" "$env_file"
+  rm -f "$env_tmp"
   echo "已生成：$env_file"
 fi
 
 step "放置编排文件"
 compose_src="$(cd -- "$(dirname -- "$0")/../.." 2>/dev/null && pwd)/deploy/go/compose.hosted.yml"
 [ -f "$compose_src" ] || fail "找不到 $compose_src"
+if [ -L "$compose_dir/docker-compose.yml" ]; then
+  fail "拒绝写入符号链接：$compose_dir/docker-compose.yml"
+fi
 if [ -e "$compose_dir/docker-compose.yml" ]; then
   echo "已存在，未改动：$compose_dir/docker-compose.yml"
 else
-  install -m 644 "$compose_src" "$compose_dir/docker-compose.yml"
+  install -m 600 "$compose_src" "$compose_dir/docker-compose.yml"
   echo "已就绪：$compose_dir/docker-compose.yml"
 fi
 

@@ -29,6 +29,7 @@ type Service struct {
 	Targets       func(context.Context) ([]providers.Target, error)
 	ValidateGrant func(context.Context, string) error
 	AvailableDisk func() (int64, error)
+	DiskPath      string
 }
 type Page struct {
 	Reports      []Report `json:"reports"`
@@ -169,9 +170,15 @@ func (s *Service) StoreReports(ctx context.Context, id string, targets []provide
 	})
 	return
 }
-func diskBytes() (int64, error) {
+func diskBytes(path string) (int64, error) {
+	if path == "" {
+		path = os.Getenv("SEDGE_TMP_DIR")
+	}
+	if path == "" {
+		path = os.TempDir()
+	}
 	var stat unix.Statfs_t
-	e := unix.Statfs(os.TempDir(), &stat)
+	e := unix.Statfs(path, &stat)
 	return int64(stat.Bavail) * int64(stat.Bsize), e
 }
 func (s *Service) configured(ctx context.Context) ([]providers.Target, error) {
@@ -268,7 +275,7 @@ func (s *Service) Ensure(ctx context.Context, id string, force bool, owns func()
 	}
 	disk := s.AvailableDisk
 	if disk == nil {
-		disk = diskBytes
+		disk = func() (int64, error) { return diskBytes(s.DiskPath) }
 	}
 	available, e := disk()
 	if e != nil {

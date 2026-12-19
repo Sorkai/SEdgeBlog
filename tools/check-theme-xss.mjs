@@ -15,7 +15,7 @@ import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repo = resolve(fileURLToPath(new URL('..', import.meta.url)));
-const DEFAULT_ROOTS = ['themes', 'packages/theme-sdk'];
+const DEFAULT_ROOTS = ['themes', 'packages/theme-sdk', 'apps/site'];
 const SKIPPED = new Set([
   '.astro',
   '.git',
@@ -214,7 +214,8 @@ export function inspectTemplate(name, source) {
         kind: 'visitor',
         expression,
       });
-    } else if (
+    }
+    if (
       /\bJSON\.stringify\s*\(/.test(text) &&
       !UNESCAPED_JSON_LD.test(text)
     ) {

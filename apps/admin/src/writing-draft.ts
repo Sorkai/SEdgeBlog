@@ -191,6 +191,7 @@ export function createLiveRegistry(
   channelName = LIVE_CHANNEL,
 ): LiveRegistry {
   const collectors = new Set<(id: string) => void>();
+  const timers = new Set<ReturnType<typeof setTimeout>>();
   let channel: BroadcastChannel | null = null;
   try {
     if (typeof BroadcastChannel === 'function')
@@ -221,20 +222,25 @@ export function createLiveRegistry(
         };
         collectors.add(collect);
         const timer = setTimeout(() => {
+          timers.delete(timer);
           collectors.delete(collect);
           resolve(found);
         }, timeoutMs);
+        timers.add(timer);
         // A closed channel rejects the post; the timeout still resolves.
         try {
           active.postMessage({ type: 'ping' } satisfies LiveMessage);
         } catch {
           clearTimeout(timer);
+          timers.delete(timer);
           collectors.delete(collect);
           resolve(found);
         }
       });
     },
     close() {
+      for (const timer of timers) clearTimeout(timer);
+      timers.clear();
       channel?.close();
       channel = null;
       collectors.clear();
@@ -264,11 +270,13 @@ export function prunableCopies(
   for (let index = storage.length - 1; index >= 0; index--) {
     const key = storage.key(index);
     if (!key?.startsWith(prefix) || key === ownKey) continue;
-    const draft = readRecovery(
-      storage,
-      owner,
-      decodeURIComponent(key.slice(recoveryKey(owner, '').length)),
-    );
+    let suffix: string;
+    try {
+      suffix = decodeURIComponent(key.slice(recoveryKey(owner, '').length));
+    } catch {
+      continue;
+    }
+    const draft = readRecovery(storage, owner, suffix);
     if (!draft) continue;
     const updatedAt = Date.parse(draft.updatedAt);
     if (Number.isFinite(updatedAt) && now - updatedAt > recoveryRetentionMs)

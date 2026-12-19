@@ -68,6 +68,7 @@
       "ContentInputSchema.features.inner.link.inner.url",
       "PublishedExtensionsSchema.feeds[].url",
       "PublishedExtensionsSchema.music.inner[].url",
+      "CommentInputSchema.website.inner",
       "FeedSourceInputSchema.url"
     ]
   },

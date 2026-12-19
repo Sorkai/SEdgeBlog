@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Sorkai/SEdgeBlog/apps/core-go/internal/updater"
 )
@@ -109,6 +110,7 @@ func TestEngineRecoverRestoresEnvBackupWhenUnhealthy(t *testing.T) {
 		ComposeProject: "sedgeblog-go",
 		Repository:     "docker.cnb.cool/sorkai/sedgeblog/sedge-core",
 		HealthURL:      health.URL + "/health",
+		RecoverWait:    50 * time.Millisecond,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -225,6 +227,7 @@ func TestEngineRollbackFailureIncludesBackupPathAndRejectsDevVersion(t *testing.
 		ComposeProject: "sedgeblog-go",
 		Repository:     "docker.cnb.cool/sorkai/sedgeblog/sedge-core",
 		HealthURL:      health.URL + "/health",
+		RecoverWait:    50 * time.Millisecond,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -292,6 +295,7 @@ func TestEngineExecuteRollsBackOnHealthyVersionMismatch(t *testing.T) {
 		CoreURL:        coreSrv.URL,
 		CoreTokenFile:  tokenFile,
 		HealthURL:      coreSrv.URL + "/health",
+		HealthTimeout:  100 * time.Millisecond,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -342,6 +346,7 @@ func TestEngineApplyRejectsDowngrade(t *testing.T) {
 		ComposeProject: "sedgeblog-go",
 		Repository:     "docker.cnb.cool/sorkai/sedgeblog/sedge-core",
 		HealthURL:      health.URL + "/health",
+		RecoverWait:    50 * time.Millisecond,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -361,5 +366,59 @@ func TestEngineApplyRejectsDowngrade(t *testing.T) {
 	}
 	if status.Run != nil && !status.Run.Terminal() {
 		t.Fatalf("a rejected downgrade must not start a run, got %+v", status.Run)
+	}
+}
+
+func TestEngineEnvTagStripsDigestAndRejectsRecoveryOverwrite(t *testing.T) {
+	stateDir := t.TempDir()
+	composeDir := t.TempDir()
+	digestRef := "docker.cnb.cool:5000/sorkai/sedgeblog/sedge-core:v1.5.0@sha256:" + strings.Repeat("a", 64)
+	if err := os.WriteFile(filepath.Join(composeDir, ".env"), []byte("SEDGE_CORE_IMAGE="+digestRef+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	health := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer health.Close()
+
+	eng, err := NewEngine(Options{
+		StateDir:       stateDir,
+		ComposeDir:     composeDir,
+		ComposeFile:    "missing-compose.yml",
+		ComposeProject: "sedgeblog-go",
+		Repository:     "docker.cnb.cool/sorkai/sedgeblog/sedge-core",
+		HealthURL:      health.URL + "/health",
+		RecoverWait:    50 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := eng.envTag(); got != "v1.5.0" {
+		t.Fatalf("envTag with digest = %q, want v1.5.0", got)
+	}
+	if _, err := eng.Apply(context.Background(), "v1.4.0"); err == nil {
+		t.Fatal("expected downgrade rejected for digest-pinned image")
+	}
+
+	// Persisted Recovery must block a new Apply() instead of overwriting .env.bak.
+	store := NewStore(stateDir)
+	if err := store.Save(State{
+		Current: "v1.5.0",
+		Run:     &updater.Run{ID: "run-failed", State: updater.StateFailed, From: "v1.5.0", To: "v1.6.0"},
+		Recovery: &RecoveryState{
+			RunID:         "run-failed",
+			OldImageRef:   "repo/core:v1.5.0",
+			EnvBackupPath: filepath.Join(composeDir, ".env.run-failed.bak"),
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := eng.Apply(context.Background(), "v1.6.0"); err == nil {
+		t.Fatal("expected Apply to be refused while Recovery is non-nil")
+	} else {
+		var failure *updater.Error
+		if !errors.As(err, &failure) || failure.Code != "RECOVERY_REQUIRED" {
+			t.Fatalf("expected RECOVERY_REQUIRED, got %v", err)
+		}
 	}
 }

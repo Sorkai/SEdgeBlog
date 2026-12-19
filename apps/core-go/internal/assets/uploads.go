@@ -335,7 +335,24 @@ func (s *Service) CompleteUpload(ctx context.Context, p *security.Principal, id 
 		r, e := s.DB.One(ctx, "SELECT 1 FROM asset_uploads WHERE id=? AND lease_owner=? AND state='validating'", id, owner)
 		return e == nil && r != nil
 	}
+	hbCtx, stopHB := context.WithCancel(ctx)
+	hbDone := make(chan struct{})
+	go func() {
+		defer close(hbDone)
+		ticker := time.NewTicker(30 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-hbCtx.Done():
+				return
+			case <-ticker.C:
+				_, _ = s.DB.Exec(context.WithoutCancel(hbCtx), "UPDATE asset_uploads SET lease_until=? WHERE id=? AND lease_owner=? AND state='validating'", s.options.Now().UnixMilli()+120000, id, owner)
+			}
+		}
+	}()
 	defer func() {
+		stopHB()
+		<-hbDone
 		if err != nil && owns(context.WithoutCancel(ctx)) {
 			message := "文件检查未完成，请取消后重新上传"
 			var a *apierr.Error

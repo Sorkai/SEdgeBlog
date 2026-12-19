@@ -372,7 +372,7 @@ func (s *Service) RetryJob(ctx context.Context, p *security.Principal, id string
 		// A failed/unavailable executor receipt is immutable. Explicit user retry
 		// creates a new execution only for that stage; completed stage files remain.
 		if !reconcile {
-			if _, e = s.DB.Exec(ctx, "DELETE FROM asset_executor_jobs WHERE asset_job_id=? AND (execution_job_id IN (SELECT id FROM go_executor_tasks WHERE state IN ('failed','cancelled')) OR (stage='scan' AND execution_job_id IN (SELECT id FROM go_executor_tasks WHERE state='accepted')))", id); e != nil {
+			if _, e = s.DB.Exec(ctx, "DELETE FROM asset_executor_jobs WHERE asset_job_id=? AND execution_job_id IN (SELECT id FROM go_executor_tasks WHERE state IN ('failed','cancelled','released'))", id); e != nil {
 				return e
 			}
 		}

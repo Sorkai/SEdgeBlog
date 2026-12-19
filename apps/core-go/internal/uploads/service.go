@@ -45,13 +45,20 @@ func failure(code, message string) error { return apierr.New(503, code, message)
 // client pins every resolved address and rejects private ranges, so a malicious
 // endpoint cannot turn the core into an internal scanner.
 type bridge struct {
-	secrets    uploadtask.Secrets
-	client     *http.Client
-	checkpoint func(context.Context, uploadtask.BridgeCheckpoint) error
+	secrets        uploadtask.Secrets
+	client         *http.Client
+	deliveryClient *http.Client
+	checkpoint     func(context.Context, uploadtask.BridgeCheckpoint) error
 }
 
 func (b bridge) Credentials(context.Context) (uploadtask.Secrets, error) { return b.secrets, nil }
 func (b bridge) HTTPClient() *http.Client                                { return b.client }
+func (b bridge) DeliveryHTTPClient() *http.Client {
+	if b.deliveryClient != nil {
+		return b.deliveryClient
+	}
+	return b.client
+}
 func (b bridge) Checkpoint(ctx context.Context, cp uploadtask.BridgeCheckpoint) error {
 	if b.checkpoint == nil {
 		return nil
@@ -123,9 +130,10 @@ func (s *Service) Execute(ctx context.Context, v Request) (uploadtask.Result, er
 	execCtx, execCancel := context.WithDeadline(ctx, v.Expires)
 	defer execCancel()
 	result, runErr := uploadtask.Execute(execCtx, v.Plan, v.Source, s.Root, bridge{
-		secrets:    v.Secrets,
-		client:     storage.HTTPClient(allowPrivate, s.PrivateCIDRs),
-		checkpoint: checkpoint,
+		secrets:        v.Secrets,
+		client:         storage.HTTPClient(allowPrivate, s.PrivateCIDRs),
+		deliveryClient: storage.HTTPClient(false, s.PrivateCIDRs),
+		checkpoint:     checkpoint,
 	})
 	if runErr == nil && result.Verified {
 		if e = v.Guard(ctx); e != nil {

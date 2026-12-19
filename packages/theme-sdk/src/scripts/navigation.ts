@@ -23,6 +23,7 @@ const scrollToDestination = (url: URL, position?: number[]) => {
   if (target) target.scrollIntoView();
   else window.scrollTo(0, 0);
 };
+let lastDocPath = '';
 async function navigate(url: URL, pop = false, position?: number[]) {
   navigation?.abort();
   const abort = new AbortController();
@@ -63,7 +64,7 @@ async function navigate(url: URL, pop = false, position?: number[]) {
     const executable = (script: HTMLScriptElement) =>
       !script.type ||
       ['module', 'text/javascript', 'application/javascript'].includes(
-        script.type,
+        script.type.trim().toLowerCase(),
       );
     const scriptKey = (script: HTMLScriptElement, base: string) =>
       script.getAttribute('src')
@@ -147,6 +148,7 @@ async function navigate(url: URL, pop = false, position?: number[]) {
     if (!pop) history.pushState({ scroll: [0, 0] }, '', destination.href);
     else if (destination.href !== location.href)
       history.replaceState(history.state, '', destination.href);
+    lastDocPath = destination.pathname + destination.search;
     mountPage();
     document.dispatchEvent(
       new CustomEvent('sedge:pageview', {
@@ -165,6 +167,7 @@ if (
   document.documentElement.dataset.sedgeNavigation === 'true' &&
   document.documentElement.dataset.sedgePreview === 'false'
 ) {
+  lastDocPath = location.pathname + location.search;
   history.scrollRestoration = 'manual';
   document.addEventListener('click', (event) => {
     if (
@@ -186,7 +189,12 @@ if (
       anchor.hasAttribute('data-no-navigation')
     )
       return;
-    const url = new URL(anchor.href);
+    let url: URL;
+    try {
+      url = new URL(anchor.href);
+    } catch {
+      return;
+    }
     if (
       url.origin !== location.origin ||
       forbidden(url.pathname) ||
@@ -199,6 +207,8 @@ if (
     void navigate(url);
   });
   window.addEventListener('popstate', (event) => {
+    const nextDocPath = location.pathname + location.search;
+    if (lastDocPath && nextDocPath === lastDocPath) return;
     void navigate(new URL(location.href), true, event.state?.scroll);
   });
 }

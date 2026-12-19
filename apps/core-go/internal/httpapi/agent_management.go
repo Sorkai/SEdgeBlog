@@ -354,6 +354,9 @@ func (a *App) registerAgentManagement() {
 		if e := a.agentGuard(ctx, p, "settings.manage"); e != nil {
 			return nil, e
 		}
+		if e := a.Security.RequireStepUp(ctx, p); e != nil {
+			return nil, e
+		}
 		_, e := a.Themes.SaveConfig(ctx, agentapi.String(m, "digest"), agentInt(m, "baseRevision"), m["options"])
 		return map[string]any{"packageDigest": m["digest"], "configRevision": agentInt(m, "baseRevision") + 1, "saved": e == nil}, e
 	}})
@@ -461,6 +464,9 @@ func (a *App) registerAgentManagement() {
 		return plugin, nil
 	}, Run: func(ctx context.Context, p *security.Principal, m map[string]any) (any, error) {
 		if e := a.agentGuard(ctx, p, "settings.manage"); e != nil {
+			return nil, e
+		}
+		if e := a.Security.RequireStepUp(ctx, p); e != nil {
 			return nil, e
 		}
 		before, e := a.Extensions.Plugin(ctx, agentapi.String(m, "id"))

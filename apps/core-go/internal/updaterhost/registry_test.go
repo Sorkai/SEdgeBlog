@@ -3,6 +3,7 @@ package updaterhost
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -333,6 +334,30 @@ func TestRegistryCachesShortTTLTokenAndRejectsUserinfoAndPrivateDial(t *testing.
 	prodReg := NewRegistry("127.0.0.1:5000/repo", "", "", nil)
 	if _, err := prodReg.Tags(context.Background()); err == nil {
 		t.Fatal("default production registry client must block dialing loopback")
+	}
+}
+
+func TestRegistryBlocksCGNATAndZeroNetAndValidatesNextLink(t *testing.T) {
+	for _, raw := range []string{"100.64.0.1", "100.100.100.200", "0.0.0.0", "0.1.2.3"} {
+		if !isBlockedRegistryIP(net.ParseIP(raw)) {
+			t.Errorf("expected %s to be blocked by isBlockedRegistryIP", raw)
+		}
+	}
+	if isBlockedRegistryIP(net.ParseIP("1.1.1.1")) {
+		t.Error("public IP 1.1.1.1 must not be blocked")
+	}
+	current := "https://docker.cnb.cool/v2/org/repo/tags/list?n=100"
+	if got := resolveNextLink(current, "DOCKER.CNB.COOL", "org/repo", []string{`</v2/org/repo/tags/list?last=v1.0.0>; rel="next"`}); got == "" {
+		t.Error("expected case-insensitive host match for valid next link")
+	}
+	for _, bad := range []string{
+		`<https://user:pass@docker.cnb.cool/v2/org/repo/tags/list>; rel="next"`,
+		`</v2/other/repo/tags/list>; rel="next"`,
+		`</v2/org/repo/../other/tags/list>; rel="next"`,
+	} {
+		if got := resolveNextLink(current, "docker.cnb.cool", "org/repo", []string{bad}); got != "" {
+			t.Errorf("expected next link %q to be rejected, got %q", bad, got)
+		}
 	}
 }
 

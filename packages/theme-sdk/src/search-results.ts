@@ -34,13 +34,24 @@ const ENTITIES: Record<string, string> = {
  * 把 Pagefind 的高亮片段转成纯文本。
  * 段落只用于展示，保留标签没有意义，去掉后也不会引入注入风险。
  */
+function safeCodePoint(code: number, fallback: string): string {
+  if (!Number.isInteger(code) || code < 0 || code > 0x10ffff) return fallback;
+  try {
+    return String.fromCodePoint(code);
+  } catch {
+    return fallback;
+  }
+}
+
 export function htmlToText(html: string): string {
   return (
     html
       .replace(/<[^>]*>/g, '')
-      .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
-      .replace(/&#x([0-9a-f]+);/gi, (_, code) =>
-        String.fromCodePoint(parseInt(code, 16)),
+      .replace(/&#(\d+);/g, (match, code) =>
+        safeCodePoint(Number(code), match),
+      )
+      .replace(/&#x([0-9a-f]+);/gi, (match, code) =>
+        safeCodePoint(parseInt(code, 16), match),
       )
       .replace(/&([a-z]+);/gi, (match, name) => ENTITIES[name] ?? match)
       .replace(/\s+/g, ' ')

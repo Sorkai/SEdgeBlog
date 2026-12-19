@@ -46,7 +46,7 @@ if [ "${CNB_IS_TAG:-false}" = "true" ]; then
     release_version="development"
     echo "warning: tag ${tag} is not a release version, embedding 'development'" >&2
   fi
-  tags=("${tag}" "sha-${short_commit}" "latest")
+  tags=("${tag}" "sha-${short_commit}")
 else
   release_version="development"
   tags=("sha-${short_commit}" "latest")

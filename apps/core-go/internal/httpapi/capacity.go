@@ -16,7 +16,7 @@ func (a *App) registerCapacity() {
 			return append([]providers.Target{}, a.options.ProviderTargets...), nil
 		}
 	}
-	a.Capacity = &capacity.Service{DB: a.DB, Security: a.Security, Targets: load, ValidateGrant: a.Publishing.ValidateReleaseGrant}
+	a.Capacity = &capacity.Service{DB: a.DB, Security: a.Security, Targets: load, ValidateGrant: a.Publishing.ValidateReleaseGrant, DiskPath: a.options.DataDir}
 	a.route("GET /api/admin/releases/{id}/capacity", true, func(r *http.Request) (response, error) {
 		v, e := a.Capacity.Page(r.Context(), r.PathValue("id"), security.FromContext(r.Context()))
 		return response{Data: v}, e

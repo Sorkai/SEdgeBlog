@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"sync"
 	"time"
@@ -30,7 +31,19 @@ type viewLimiter struct {
 	seen  map[string]string
 }
 
+func rateLimitKey(raw string) string {
+	ip := net.ParseIP(raw)
+	if ip == nil {
+		return raw
+	}
+	if v4 := ip.To4(); v4 != nil {
+		return v4.String()
+	}
+	return ip.Mask(net.CIDRMask(64, 128)).String() + "/64"
+}
+
 func (l *viewLimiter) allow(key string, now time.Time) bool {
+	key = rateLimitKey(key)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.rates == nil {
@@ -52,7 +65,19 @@ func (l *viewLimiter) allow(key string, now time.Time) bool {
 			}
 		}
 		if len(l.rates) >= viewCacheMax {
-			return false
+			// Evict the oldest entry so attackers exhausting the map cannot
+			// cause a global 429 outage for new visitors.
+			var oldestKey string
+			var oldestAt time.Time
+			first := true
+			for k, v := range l.rates {
+				if first || v.at.Before(oldestAt) {
+					oldestKey, oldestAt, first = k, v.at, false
+				}
+			}
+			if !first {
+				delete(l.rates, oldestKey)
+			}
 		}
 	}
 	l.rates[key] = viewRateEntry{at: now, count: 1}
@@ -181,6 +206,9 @@ func (a *App) registerPublic() {
 		return response{Data: value}, nil
 	})
 	a.route("PUT /api/public/subjects/{id}/like", false, func(r *http.Request) (response, error) {
+		if e := a.Interactions.RateLimit(r.Context(), "like-ip:"+cryptox.SHA256(rateLimitKey(a.ip(r))), 120, 600); e != nil {
+			return response{}, e
+		}
 		actor, e := a.Interactions.Actor(r.Context(), r.Header.Get("X-Visitor-Token"))
 		if e != nil {
 			return response{}, e

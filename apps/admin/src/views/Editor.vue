@@ -982,10 +982,13 @@ async function save(automatic = false) {
   const request = clone(pendingSave.value),
     localAtSubmission = JSON.stringify(request.content);
   persistRecovery();
+  let checkingReceipt = false;
   try {
+    checkingReceipt = true;
     const receipt = await api<AdminContent | null>(
       `/admin/writing/operations/${request.operationId}`,
     );
+    checkingReceipt = false;
     const saved =
       receipt ||
       (await send<AdminContent>('/admin/writing/save', 'POST', request));
@@ -1014,8 +1017,12 @@ async function save(automatic = false) {
         if (!props.id) {
           skipNextLoad = true;
           allowNavigation = true;
-          await router.replace(`/${section.value}/${saved.id}`);
-          allowNavigation = false;
+          try {
+            await router.replace(`/${section.value}/${saved.id}`);
+          } finally {
+            allowNavigation = false;
+            skipNextLoad = false;
+          }
           try {
             localStorage.removeItem(oldKey);
           } catch {
@@ -1054,8 +1061,12 @@ async function save(automatic = false) {
     if (wasNew) {
       skipNextLoad = true;
       allowNavigation = true;
-      await router.replace(`/${section.value}/${saved.id}`);
-      allowNavigation = false;
+      try {
+        await router.replace(`/${section.value}/${saved.id}`);
+      } finally {
+        allowNavigation = false;
+        skipNextLoad = false;
+      }
       try {
         localStorage.removeItem(oldKey);
       } catch {
@@ -1072,7 +1083,11 @@ async function save(automatic = false) {
     if (version !== loadVersion) return;
     error.value = e;
     autoPaused.value = true;
-    if (e instanceof ApiFailure && e.status >= 400 && e.status < 500) {
+    if (
+      e instanceof ApiFailure &&
+      [400, 409, 422].includes(e.status) &&
+      !checkingReceipt
+    ) {
       pendingSave.value = null;
       saveConflict.value = e.code === 'REVISION_CONFLICT';
     } else createUnknown.value = !record.value;

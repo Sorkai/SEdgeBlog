@@ -417,8 +417,17 @@ async function initialize(root: HTMLElement) {
             operationVisitor(`${prefix}:pending`),
           );
         } catch (error) {
-          if (!(error instanceof RequestError && error.status === 404))
+          if (error instanceof RequestError && error.status === 404) {
+            receipt = null;
+          } else if (error instanceof RequestError && error.status === 403) {
+            // A 403 while probing the receipt must not discard pending state:
+            // the original POST may already have committed.
+            status!.textContent =
+              '暂时无法核对上次留言的提交结果。内容和发送记录已保留，请稍后重试或联系博主核对。';
+            return;
+          } else {
             throw error;
+          }
         }
         if (!receipt)
           receipt = await request<OperationReceipt>(

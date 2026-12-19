@@ -182,7 +182,7 @@ async function submitBatch(request: Record<string, unknown>) {
   } catch (e) {
     if (owner !== currentOwner()) return;
     error.value = e;
-    if (e instanceof ApiFailure && e.status >= 400 && e.status < 500) {
+    if (e instanceof ApiFailure && [400, 409, 422].includes(e.status)) {
       batchPending.value = null;
       try {
         localStorage.removeItem(batchKey(owner));

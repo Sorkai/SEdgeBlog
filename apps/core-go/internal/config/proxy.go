@@ -3,6 +3,7 @@ package config
 import (
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 )
@@ -110,7 +111,7 @@ func resolveClientIP(r *http.Request, trustProxy bool, trustedProxies []*net.IPN
 		}
 		return peerHost
 	}
-	xff := r.Header.Get("X-Forwarded-For")
+	xff := strings.Join(r.Header.Values("X-Forwarded-For"), ",")
 	if strings.TrimSpace(xff) == "" {
 		return peerIP.String()
 	}
@@ -143,13 +144,24 @@ func resolveRequestOrigin(r *http.Request, trustProxy bool, trustedProxies []*ne
 	if trustProxy {
 		peerIP := net.ParseIP(peerIPFromRemoteAddr(r.RemoteAddr))
 		if peerIP != nil && ipInCIDRs(peerIP, trustedProxies) {
-			if raw := r.Header.Get("X-Forwarded-Proto"); strings.TrimSpace(raw) != "" {
-				candidate := strings.ToLower(strings.TrimSpace(strings.Split(raw, ",")[0]))
-				if candidate == "http" || candidate == "https" {
-					scheme = candidate
+			if raw := strings.Join(r.Header.Values("X-Forwarded-Proto"), ","); strings.TrimSpace(raw) != "" {
+				parts := strings.Split(raw, ",")
+				for i := len(parts) - 1; i >= 0; i-- {
+					candidate := strings.ToLower(strings.TrimSpace(parts[i]))
+					if candidate == "" {
+						continue
+					}
+					if candidate == "http" || candidate == "https" {
+						scheme = candidate
+					}
+					break
 				}
 			}
 		}
 	}
-	return scheme + "://" + r.Host
+	host := r.Host
+	if u, err := url.Parse("http://" + host); err != nil || host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.Host != host {
+		host = "localhost"
+	}
+	return scheme + "://" + host
 }

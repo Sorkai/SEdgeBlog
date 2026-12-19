@@ -26,6 +26,8 @@ type Options struct {
 	CoreURL        string
 	RegistryUser   string
 	RegistryPass   string
+	HealthTimeout  time.Duration
+	RecoverWait    time.Duration
 	Now            func() time.Time
 }
 

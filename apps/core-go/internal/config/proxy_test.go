@@ -39,6 +39,15 @@ func TestResolveClientIPFailClosedAndPreventsSpoofing(t *testing.T) {
 	if got := resolveClientIP(req, false, trusted); got != "127.0.0.1" {
 		t.Fatalf("expected direct peer 127.0.0.1 when trustProxy=false, got %q", got)
 	}
+
+	// Multiple X-Forwarded-For header lines must be joined before right-to-left walk.
+	multiLine := httptest.NewRequest(http.MethodPost, "/api/auth/login", nil)
+	multiLine.RemoteAddr = "127.0.0.1:43210"
+	multiLine.Header.Add("X-Forwarded-For", "198.51.100.99")
+	multiLine.Header.Add("X-Forwarded-For", "203.0.113.55")
+	if got := resolveClientIP(multiLine, true, trusted); got != "203.0.113.55" {
+		t.Fatalf("expected rightmost IP from multi-line XFF, got %q", got)
+	}
 }
 
 func TestResolveRequestOriginFailClosed(t *testing.T) {
@@ -68,12 +77,29 @@ func TestResolveRequestOriginFailClosed(t *testing.T) {
 		t.Fatalf("invalid X-Forwarded-Proto must be ignored, got %q", got)
 	}
 
-	// Multi-hop header takes the leftmost valid client-facing scheme.
+	// Multi-hop header takes the rightmost valid scheme appended by the nearest
+	// trusted proxy so a client cannot spoof the leftmost entry.
 	multi := httptest.NewRequest(http.MethodPost, "http://blog.example/api/public/subscriptions/confirm", nil)
 	multi.RemoteAddr = "127.0.0.1:4321"
-	multi.Header.Set("X-Forwarded-Proto", "https, http")
+	multi.Header.Add("X-Forwarded-Proto", "http")
+	multi.Header.Add("X-Forwarded-Proto", "https")
 	if got := resolveRequestOrigin(multi, true, trusted); got != "https://blog.example" {
-		t.Fatalf("expected leftmost https scheme from multi-hop XFP, got %q", got)
+		t.Fatalf("expected rightmost https scheme from multi-line XFP, got %q", got)
+	}
+
+	spoofed := httptest.NewRequest(http.MethodPost, "http://blog.example/api/public/subscriptions/confirm", nil)
+	spoofed.RemoteAddr = "127.0.0.1:4321"
+	spoofed.Header.Set("X-Forwarded-Proto", "https, http")
+	if got := resolveRequestOrigin(spoofed, true, trusted); got != "http://blog.example" {
+		t.Fatalf("expected rightmost http scheme ignoring spoofed leftmost https, got %q", got)
+	}
+
+	// Malformed Host header falls back to localhost.
+	badHost := httptest.NewRequest(http.MethodPost, "http://blog.example/api/public/subscriptions/confirm", nil)
+	badHost.RemoteAddr = "127.0.0.1:4321"
+	badHost.Host = "evil.example/path"
+	if got := resolveRequestOrigin(badHost, true, trusted); got != "http://localhost" {
+		t.Fatalf("expected malformed Host fallback to localhost, got %q", got)
 	}
 
 	// Disabled TRUST_PROXY ignores X-Forwarded-Proto even from loopback.

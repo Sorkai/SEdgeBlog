@@ -126,7 +126,7 @@ func (a *App) registerAgentPublishing() {
 	})
 	a.route("POST /api/admin/agent-candidates/{id}/preview-access", true, func(r *http.Request) (response, error) {
 		p := security.FromContext(r.Context())
-		v, e := a.Themes.CandidatePreviewAccess(r.Context(), r.PathValue("id"), r.Header.Get("Origin"), func(ctx context.Context) error {
+		v, e := a.Themes.CandidatePreviewAccess(r.Context(), r.PathValue("id"), a.requestOrigin(r), func(ctx context.Context) error {
 			_, e := candidates.Get(ctx, p, r.PathValue("id"))
 			return e
 		})

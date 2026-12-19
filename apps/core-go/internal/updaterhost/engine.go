@@ -63,7 +63,13 @@ func (e *Engine) Recover(ctx context.Context) {
 		return
 	}
 	if state.Run.State == updater.StateRestarting && state.Recovery != nil && state.Recovery.RunID == state.Run.ID {
-		if health := e.healthVersion(ctx); isSameStableVersion(health, state.Run.To) {
+		recoverWait := e.Options.RecoverWait
+		if recoverWait <= 0 {
+			recoverWait = 15 * time.Second
+		}
+		if health, waitErr := waitHealthyMatch(ctx, e.Options.HealthURL, recoverWait, func(v string) bool {
+			return isSameStableVersion(v, state.Run.To)
+		}); waitErr == nil && isSameStableVersion(health, state.Run.To) {
 			e.mu.Lock()
 			if current, loadErr := e.Store.Load(); loadErr == nil && current.Run != nil && current.Run.ID == state.Run.ID {
 				current.Run.State = updater.StateSucceeded
@@ -192,6 +198,9 @@ func (e *Engine) Apply(ctx context.Context, tag string) (updater.Run, error) {
 	if state.Run != nil && !state.Run.Terminal() && state.Run.State != updater.StateIdle {
 		return *state.Run, &updater.Error{Code: "UPDATE_RUNNING", Message: "已有更新任务在进行，请等待完成"}
 	}
+	if state.Recovery != nil {
+		return updater.Run{}, &updater.Error{Code: "RECOVERY_REQUIRED", Message: "上次更新回滚未完成，请先按恢复信息修复后再发起新更新"}
+	}
 	from := e.envTag()
 	if health := e.healthVersion(ctx); health != "" {
 		from = health
@@ -291,14 +300,20 @@ func (e *Engine) execute(ctx context.Context, run *updater.Run) {
 		return
 	}
 
-	envBackupPath := envPath(e.Options.ComposeDir) + ".bak"
+	envBackupPath := envPath(e.Options.ComposeDir) + "." + run.ID + ".bak"
 	if err = atomicWrite(envBackupPath, raw); err != nil {
 		fail("写入 .env.bak 失败，站点保持原版本：" + err.Error())
 		return
 	}
 
 	e.mu.Lock()
-	if state, loadErr := e.Store.Load(); loadErr == nil && state.Run != nil && state.Run.ID == run.ID {
+	state, loadErr := e.Store.Load()
+	var persistErr error
+	if loadErr != nil {
+		persistErr = loadErr
+	} else if state.Run == nil || state.Run.ID != run.ID {
+		persistErr = os.ErrNotExist
+	} else {
 		state.Run.State = updater.StateRestarting
 		state.Recovery = &RecoveryState{
 			RunID:         run.ID,
@@ -306,11 +321,14 @@ func (e *Engine) execute(ctx context.Context, run *updater.Run) {
 			OldImageID:    oldImageID,
 			EnvBackupPath: envBackupPath,
 		}
-		if saveErr := e.Store.Save(state); saveErr != nil {
-			slog.Warn("failed to save restarting recovery state", "error", saveErr.Error())
-		}
+		persistErr = e.Store.Save(state)
 	}
 	e.mu.Unlock()
+	if persistErr != nil {
+		_ = removeEnvBackup(envBackupPath)
+		fail("保存恢复状态失败，已中止更新并保持原版本：" + persistErr.Error())
+		return
+	}
 
 	if err = atomicWrite(envPath(e.Options.ComposeDir), patched); err != nil {
 		_ = removeEnvBackup(envBackupPath)
@@ -322,16 +340,18 @@ func (e *Engine) execute(ctx context.Context, run *updater.Run) {
 		e.rollback(ctx, run.ID, raw, oldImageRef, oldImageID, envBackupPath, "编排未能启动新核心："+err.Error())
 		return
 	}
-	if err = waitHealthy(ctx, e.Options.HealthURL, 90*time.Second); err != nil {
-		e.rollback(ctx, run.ID, raw, oldImageRef, oldImageID, envBackupPath, "新版本健康检查未通过："+err.Error())
-		return
+	healthWaitTimeout := e.Options.HealthTimeout
+	if healthWaitTimeout <= 0 {
+		healthWaitTimeout = 150 * time.Second
 	}
-	if health := e.healthVersion(ctx); !isSameStableVersion(health, run.To) {
-		actual := health
-		if actual == "" {
-			actual = "未知"
+	if health, waitErr := waitHealthyMatch(ctx, e.Options.HealthURL, healthWaitTimeout, func(v string) bool {
+		return isSameStableVersion(v, run.To)
+	}); waitErr != nil {
+		if health != "" && !isSameStableVersion(health, run.To) {
+			e.rollback(ctx, run.ID, raw, oldImageRef, oldImageID, envBackupPath, "新版本健康检查返回版本与目标不一致：期望 "+run.To+"，实际 "+health)
+		} else {
+			e.rollback(ctx, run.ID, raw, oldImageRef, oldImageID, envBackupPath, "新版本健康检查未通过："+waitErr.Error())
 		}
-		e.rollback(ctx, run.ID, raw, oldImageRef, oldImageID, envBackupPath, "新版本健康检查返回版本与目标不一致：期望 "+run.To+"，实际 "+actual)
 		return
 	}
 	e.mu.Lock()
@@ -397,7 +417,11 @@ func (e *Engine) rollback(ctx context.Context, id string, raw []byte, oldImageRe
 		})
 		return
 	}
-	if err := waitHealthy(rollbackCtx, e.Options.HealthURL, 90*time.Second); err != nil {
+	healthWaitTimeout := e.Options.HealthTimeout
+	if healthWaitTimeout <= 0 {
+		healthWaitTimeout = 150 * time.Second
+	}
+	if err := waitHealthy(rollbackCtx, e.Options.HealthURL, healthWaitTimeout); err != nil {
 		e.finish(id, func(r *updater.Run) {
 			r.State = updater.StateFailed
 			r.Message = withRecoveryHint(reason+"；回滚后核心仍未恢复健康："+err.Error(), oldImageRef, oldImageID, envBackupPath, r.BackupPath)
@@ -442,8 +466,12 @@ func (e *Engine) envTag() string {
 	if err != nil {
 		return ""
 	}
-	index := strings.LastIndex(current, ":")
-	if index < 0 {
+	if at := strings.IndexByte(current, '@'); at >= 0 {
+		current = current[:at]
+	}
+	index := strings.LastIndexByte(current, ':')
+	slash := strings.LastIndexByte(current, '/')
+	if index < 0 || index < slash {
 		return ""
 	}
 	return current[index+1:]

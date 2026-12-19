@@ -32,7 +32,6 @@ export function bindPublicationQueue(deps: {
         (error as Failure).status === 408 ||
         (error as Failure).status >= 500),
     isNotFound: (error) =>
-      error instanceof deps.ApiFailure &&
-      [401, 403, 404].includes((error as Failure).status),
+      error instanceof deps.ApiFailure && (error as Failure).status === 404,
   });
 }

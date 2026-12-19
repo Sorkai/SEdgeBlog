@@ -67,11 +67,30 @@ func NewRegistry(repository, username, password string, client *http.Client) *Re
 	return &Registry{Repository: repository, Username: username, Password: password, HTTP: client}
 }
 
+var blockedRegistryCIDRs = func() []*net.IPNet {
+	raw := []string{"100.64.0.0/10", "0.0.0.0/8"}
+	out := make([]*net.IPNet, 0, len(raw))
+	for _, s := range raw {
+		if _, n, err := net.ParseCIDR(s); err == nil {
+			out = append(out, n)
+		}
+	}
+	return out
+}()
+
 func isBlockedRegistryIP(ip net.IP) bool {
 	if ip == nil {
 		return true
 	}
-	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified()
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
+		return true
+	}
+	for _, cidr := range blockedRegistryCIDRs {
+		if cidr.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 type tagsResponse struct {
@@ -111,7 +130,7 @@ func (r *Registry) Tags(ctx context.Context) ([]string, error) {
 				stable = append(stable, tag)
 			}
 		}
-		endpoint = resolveNextLink(endpoint, host, nextLink)
+		endpoint = resolveNextLink(endpoint, host, path, nextLink)
 	}
 	if endpoint != "" {
 		slog.Warn("registry tags pagination truncated at page cap", "maxPages", maxPages, "repository", r.Repository)
@@ -156,7 +175,7 @@ func (r *Registry) get(ctx context.Context, endpoint, path, allowedHost string) 
 	return nil, nil, errors.New("registry authentication failed")
 }
 
-func resolveNextLink(current, allowedHost string, headers []string) string {
+func resolveNextLink(current, allowedHost, path string, headers []string) string {
 	for _, header := range headers {
 		for _, entry := range splitOutsideQuotes(header, ',') {
 			parts := splitOutsideQuotes(entry, ';')
@@ -186,7 +205,11 @@ func resolveNextLink(current, allowedHost string, headers []string) string {
 				continue
 			}
 			resolved := base.ResolveReference(ref)
-			if resolved.Scheme != "https" || resolved.Host != allowedHost {
+			if resolved.Scheme != "https" || !strings.EqualFold(resolved.Host, allowedHost) || resolved.User != nil {
+				return ""
+			}
+			expectedPrefix := "/v2/" + path + "/"
+			if !strings.HasPrefix(resolved.Path, expectedPrefix) || strings.Contains(resolved.Path, "..") {
 				return ""
 			}
 			return resolved.String()
@@ -244,11 +267,9 @@ func (r *Registry) authenticateParams(ctx context.Context, params map[string]str
 	if service := params["service"]; service != "" {
 		query.Set("service", service)
 	}
-	scope := params["scope"]
-	if scope == "" {
-		scope = "repository:" + path + ":pull"
-	}
-	query.Set("scope", scope)
+	// Always pin scope to read-only pull for this repository instead of
+	// trusting an arbitrary scope echoed by an untrusted challenge.
+	query.Set("scope", "repository:"+path+":pull")
 	target.RawQuery = query.Encode()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
 	if err != nil {

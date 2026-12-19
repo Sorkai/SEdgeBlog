@@ -492,5 +492,7 @@ main:
 # 用 $ 兜底是因为 tag 名不会是 main，它匹配不上上面的分支键。
 $:
   tag_push:
+    - *validate
+    - *go-core
     - *image-core
     - *image-updater
