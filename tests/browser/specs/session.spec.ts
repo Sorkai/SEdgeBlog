@@ -8,7 +8,7 @@ installEvidence(test);
 test('真实浏览器能够登录工作台并读取会话', async ({ page }) => {
   test.setTimeout(90_000);
   await signIn(page);
-  await expect(page.locator('.account span')).toHaveText('e2e-owner');
+  await expect(page.locator('.account strong')).toHaveText('e2e-owner');
   const session = await page.evaluate<{ role: string; username: string }>(
     `fetch('/api/admin/session', { credentials: 'same-origin' })
        .then((response) => response.json())

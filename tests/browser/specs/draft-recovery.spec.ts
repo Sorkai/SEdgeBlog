@@ -97,7 +97,7 @@ test('两个页面同时编辑同一篇文章时各自保留未保存正文', as
 
   // Both pages start from the same saved revision and no pending copy, which is
   // the only state in which two live documents can hold the same article.
-  await second.waitForSelector('.editor-header', {
+  await second.waitForSelector('.editor-topbar', {
     timeout: TIMEOUT.navigation,
   });
   await waitForSourceEditor(second);
@@ -140,7 +140,7 @@ test('两个页面同时编辑同一篇文章时各自保留未保存正文', as
   // A fresh load of a page that finds a pending copy goes straight into the
   // recovery prompt, so the choice list is already open.
   await openEditor(page, editorPath);
-  const prompt = page.locator('div.notice select');
+  const prompt = page.locator('.recovery-strip select');
   await prompt.waitFor({ state: 'visible', timeout: TIMEOUT.navigation });
   await expect(
     prompt.locator('option', { hasText: '其他页面副本' }),
@@ -150,7 +150,7 @@ test('两个页面同时编辑同一篇文章时各自保留未保存正文', as
   // copy another live document is still writing. (The explanatory warning the
   // component sets is immediately cleared again by its own recovery watcher, so
   // the stored copy is the reliable signal; see docs/browser-e2e.md.)
-  await expect(page.locator('div.notice select')).toBeHidden();
+  await expect(page.locator('.recovery-strip select')).toBeHidden();
   expect(
     (await readRecoveryCopies(page, contentId)).map((copy) => copy.key),
     '丢弃别的页面的副本必须被拒绝',
@@ -160,13 +160,13 @@ test('两个页面同时编辑同一篇文章时各自保留未保存正文', as
   // --- a reload still finds the copy that page wrote ---------------------
   second.once('dialog', (dialog) => void dialog.accept());
   await second.reload({ waitUntil: 'domcontentloaded' });
-  await second.waitForSelector('.editor-header', {
+  await second.waitForSelector('.editor-topbar', {
     timeout: TIMEOUT.navigation,
   });
   const beforeRestore = await readRecoveryCopies(second, contentId);
   expect(beforeRestore).toHaveLength(1);
   expect(beforeRestore[0]!.body).toContain('页面 B 的未保存修改');
-  const secondPrompt = second.locator('div.notice select');
+  const secondPrompt = second.locator('.recovery-strip select');
   await secondPrompt.waitFor({ state: 'visible', timeout: TIMEOUT.navigation });
   expect(await secondPrompt.locator('option').allTextContents()).toHaveLength(
     1,

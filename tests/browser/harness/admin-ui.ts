@@ -149,7 +149,7 @@ export async function openEditor(page: Page, path: string): Promise<void> {
     waitUntil: 'domcontentloaded',
     timeout: TIMEOUT.navigation,
   });
-  await page.waitForSelector('.editor-header', { timeout: TIMEOUT.navigation });
+  await page.waitForSelector('.editor-topbar', { timeout: TIMEOUT.navigation });
 }
 
 /** Create a saved post and return its id; the editor replaces its own route. */
